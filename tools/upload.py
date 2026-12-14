@@ -1,0 +1,47 @@
+"""Publish signed installers to private, per-run TOS keys."""
+import base64
+import hashlib
+import os
+import re
+from pathlib import Path
+
+import tos
+
+
+def upload():
+    target = os.environ["TARGET"]
+    build = os.environ["BUILD_ID"]
+    if not re.fullmatch(r"check-[0-9]+-[0-9]+", build):
+        raise ValueError("Invalid build ID")
+    path = Path("src/build") / {
+        "apk": "app/outputs/flutter-apk/app-arm64-v8a-release.apk",
+        "msix": "windows/x64/runner/Release/manager.msix",
+    }[target]
+    size = path.stat().st_size
+    if not size:
+        raise ValueError("Empty installer")
+    digest = hashlib.md5(usedforsecurity=False)
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    bucket = "mingdeng"
+    key = f"internal/manager/{target}/{build}/{path.name}"
+    client = tos.TosClientV2(os.environ["AK"], os.environ["SK"],
+                             "tos-cn-shanghai.volces.com", "cn-shanghai")
+    client.put_object_from_file(
+        bucket, key, str(path), content_length=size,
+        content_md5=base64.b64encode(digest.digest()).decode(),
+        acl=tos.ACLType.ACL_Private, forbid_overwrite=True,
+    )
+    if client.head_object(bucket, key).content_length != size:
+        raise RuntimeError("Upload verification failed")
+    if target == "apk":
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            print("managerAppApkMD5 =", digest.hexdigest(), file=f)
+
+
+if __name__ == "__main__":
+    try:
+        upload()
+    except tos.exceptions.TosServerError as error:
+        raise SystemExit(f"TOS rejected upload or verification ({error.status_code})") from None

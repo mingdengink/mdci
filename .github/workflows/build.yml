@@ -1,0 +1,145 @@
+name: Build
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        type: choice
+        required: true
+        options: [all, manager, server, client, website, aistudio]
+      source:
+        description: main or a release tag (vX.Y.Z, single project only)
+        required: true
+        default: main
+permissions:
+  contents: read
+env:
+  SOURCE: ${{ inputs.source }}
+  BUILD_ID: check-${{ github.run_id }}-${{ github.run_attempt }}
+jobs:
+  plan:
+    if: github.repository == 'mingdengink/release' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+      manager_sha: ${{ steps.plan.outputs.manager_sha }}
+    environment: build
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          SELECTED: ${{ inputs.project }}
+          READ_KEY: ${{ (inputs.project == 'all' || inputs.project == 'manager') && secrets.MANAGER_READ_KEY || '' }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" == main || "$SOURCE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          case "$SELECTED" in
+            all) [[ "$SOURCE" == main ]]; targets=(server client website aistudio manager apk msix) ;;
+            manager) targets=(manager apk msix) ;;
+            server|client|website|aistudio) targets=("$SELECTED") ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$SELECTED" == all || "$SELECTED" == manager ]]; then
+            PROJECT=manager bash tools/source.sh > /dev/null 2>&1
+            echo "manager_sha=$(git -C src rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+          printf 'targets=%s\n' "$(jq -cn --args '$ARGS.positional' "${targets[@]}")" >> "$GITHUB_OUTPUT"
+  build:
+    needs: plan
+    environment: build
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    runs-on: ${{ matrix.target == 'msix' && 'windows-2025' || 'ubuntu-24.04' }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      PROJECT: ${{ (matrix.target == 'apk' || matrix.target == 'msix') && 'manager' || matrix.target }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch private source
+        env:
+          READ_KEY: ${{ secrets[format('{0}_READ_KEY', env.PROJECT)] }}
+          MANAGER_SHA: ${{ needs.plan.outputs.manager_sha }}
+        run: bash tools/source.sh > /dev/null 2>&1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: env.PROJECT == 'server'
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        if: env.PROJECT != 'manager' && env.PROJECT != 'server'
+        with:
+          version: '10.29.2'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        if: env.PROJECT != 'manager' && env.PROJECT != 'server'
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - if: matrix.target == 'msix'
+        shell: pwsh
+        run: choco install unzip --yes --no-progress
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        if: env.PROJECT == 'manager'
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+          cache: true
+          pub-cache: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        if: matrix.target == 'apk'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Resolve Flutter dependencies
+        if: env.PROJECT == 'manager'
+        working-directory: src
+        run: |
+          sed -i 's|https://pub.flutter-io.cn|https://pub.dev|g' pubspec.lock
+          flutter pub get --enforce-lockfile >/dev/null 2>&1
+      - name: Build container
+        if: matrix.target != 'apk' && matrix.target != 'msix'
+        run: bash tools/container.sh >/dev/null 2>&1
+      - name: Push private image
+        if: matrix.target != 'apk' && matrix.target != 'msix'
+        env:
+          USERNAME: ${{ secrets.SWR_USER }}
+          PASSWORD: ${{ secrets.SWR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          registry=swr.cn-east-3.myhuaweicloud.com
+          image="$registry/mingdeng/$PROJECT:$BUILD_ID"
+          trap 'docker logout "$registry" >/dev/null' EXIT
+          printf '%s' "$PASSWORD" | docker login "$registry" -u "$USERNAME" --password-stdin
+          unset USERNAME PASSWORD
+          docker tag "mingdeng/$PROJECT:$SOURCE" "$image"
+          docker push "$image" >/dev/null
+          docker buildx imagetools inspect "$image" >/dev/null
+      - name: Sign Android
+        if: matrix.target == 'apk'
+        env:
+          JKS: ${{ secrets.ANDROID_JKS_BASE64 }}
+          PROPS: ${{ secrets.ANDROID_PROPERTIES_BASE64 }}
+        run: bash tools/android.sh >/dev/null 2>&1
+      - name: Sign Windows
+        if: matrix.target == 'msix'
+        env:
+          PFX: ${{ secrets.MSIX_PFX_BASE64 }}
+          MSIX_PASSWORD: ${{ secrets.MSIX_PASSWORD }}
+        run: bash tools/windows.sh >/dev/null 2>&1
+      - name: Install official TOS SDK
+        if: matrix.target == 'apk' || matrix.target == 'msix'
+        run: python -m pip install --disable-pip-version-check tos==2.9.3
+      - name: Upload private installer
+        if: matrix.target == 'apk' || matrix.target == 'msix'
+        env:
+          AK: ${{ secrets.TOS_ACCESS_KEY_ID }}
+          SK: ${{ secrets.TOS_SECRET_ACCESS_KEY }}
+        run: python tools/upload.py
