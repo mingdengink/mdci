@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-registry=swr.cn-east-3.myhuaweicloud.com
+registry=swr.ap-southeast-1.myhuaweicloud.com
 tag=$BUILD_ID
 if [[ $SOURCE != main ]]; then
   [[ $SOURCE =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 64

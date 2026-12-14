@@ -32,7 +32,7 @@ def cleanup():
         raise ValueError("Unknown project")
     keep = (Path(os.environ["RUNNER_TEMP"]) / "retain.txt").read_text().splitlines()
     auth = BasicCredentials(os.environ["SWR_AK"], os.environ["SWR_SK"])
-    client = SwrClient.new_builder().with_credentials(auth).with_region(SwrRegion.value_of("cn-east-3")).build()
+    client = SwrClient.new_builder().with_credentials(auth).with_region(SwrRegion.value_of("ap-southeast-1")).build()
     tags = {}
     offset = 0
     while True:
