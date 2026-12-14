@@ -32,7 +32,7 @@ def upload():
     # and retry short parts independently across long-haul connections.
     client.upload_file(
         bucket, key, str(path), acl=tos.ACLType.ACL_Private,
-        part_size=2 * 1024 * 1024, task_num=4,
+        part_size=5 * 1024 * 1024, task_num=4,
         meta={"md5": digest.hexdigest()}, enable_checkpoint=False,
     )
     if client.head_object(bucket, key).content_length != size:
