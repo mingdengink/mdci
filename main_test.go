@@ -18,12 +18,13 @@ func TestParse(t *testing.T) {
 		want         []options
 		watch        bool
 	}{
-		{"", "https://github.com/mingdengink/server.git", []options{{"server", "main"}}, false},
+		{"", "https://github.com/mingdengink/server.git", []options{{"server", ""}}, false},
+		{"-w", "git@github.com:mingdengink/manager.git", []options{{"manager", ""}}, true},
 		{"-w v1.2.2", "git@github.com:mingdengink/client.git", []options{{"client", "v1.2.2"}}, true},
 		{"main --watch", "ssh://git@github.com/mingdengink/manager.git", []options{{"manager", "main"}}, true},
 		{"server-v1.2.2 manager-v1.4.30 -w", "", []options{{"server", "v1.2.2"}, {"manager", "v1.4.30"}}, true},
 		{"manager-main", "", []options{{"manager", "main"}}, false},
-		{"apk-v1.4.30 msix-v1.4.30 website", "", []options{{"apk", "v1.4.30"}, {"msix", "v1.4.30"}, {"website", "main"}}, false},
+		{"apk-v1.4.30 msix-v1.4.30 website", "", []options{{"apk", "v1.4.30"}, {"msix", "v1.4.30"}, {"website", ""}}, false},
 		{"all", "", []options{{"all", "main"}}, false},
 	} {
 		got, watch, err := parse(strings.Fields(tc.args), func() string { return tc.remote })

@@ -19,14 +19,16 @@ import (
 
 const usage = `用法: release [项目[-版本] ...] [-w|--watch]
 项目: manager, server, client, website, aistudio, apk, msix, all
-省略项目时读取当前 Git 仓库的 mingdengink origin，省略版本时构建 main。
+省略项目时读取当前 Git 仓库的 mingdengink origin。省略版本按设备本地日期自动打标发版。
+自动模式使用远端 main，Manager 需要本地干净且同步的 main，自动提交版本。
 manager 并行构建 Web、APK、MSIX。all 只支持 main。
 示例:
   release server-v1.2.2 manager-v1.4.30 -w
+  release server manager -w
   release manager-main
   release v1.4.30 --watch
   release all
-仅构建并上传私有产物，不部署。按 Ctrl+C 停止等待，远端构建继续。
+新标签会触发业务仓库 CI，manager 正式版还会更新安装包配置。Ctrl+C 只停止等待。
 认证: GH_TOKEN、GITHUB_TOKEN、gh auth login 或 Git 的 github.com 凭据。`
 
 var (
@@ -58,7 +60,7 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 		pos = append(pos, arg)
 	}
 	if len(pos) == 0 {
-		pos = []string{"main"}
+		pos = []string{""}
 	}
 	var builds []options
 	seen := map[string]bool{}
@@ -67,8 +69,10 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 		pos = pos[1:]
 		name, source, combined := strings.Cut(arg, "-")
 		if !combined {
-			source = "main"
-			if arg == "main" || version.MatchString(arg) {
+			if name == "all" {
+				source = "main"
+			}
+			if arg == "" || arg == "main" || version.MatchString(arg) {
 				if len(builds) != 0 || len(pos) != 0 {
 					return nil, false, errors.New("请使用 项目-vX.Y.Z 格式，如 release server-v1.2.2")
 				}
@@ -79,7 +83,7 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 				name, source = strings.ToLower(m[1]), arg
 			}
 		}
-		if !project(name) || source != "main" && !version.MatchString(source) {
+		if !project(name) || (combined || source != "") && source != "main" && !version.MatchString(source) {
 			return nil, false, fmt.Errorf("无效参数 %q，请运行 release --help", arg)
 		}
 		if name == "all" && (source != "main" || len(builds) > 0 || len(pos) > 0) {
@@ -279,6 +283,11 @@ func execute(ctx context.Context, args []string) error {
 	a := api{base: "https://api.github.com/repos/mingdengink/release/actions", token: token(ctx), client: &http.Client{Timeout: 30 * time.Second}}
 	if a.token == "" {
 		return errors.New("请设置 GH_TOKEN 或执行 gh auth login，需要 release 仓库 Actions 写权限")
+	}
+	repos := a
+	repos.base = strings.TrimSuffix(a.base, "/release/actions")
+	if err := repos.prepare(ctx, builds, time.Now()); err != nil {
+		return err
 	}
 	return a.batch(ctx, builds, watch, 10*time.Second)
 }
