@@ -11,7 +11,7 @@ import tos
 from tos.utils import Crc64
 
 BUCKET = "mingdeng"
-FIRST_POLL = 240
+BYTES_PER_MINUTE = 10 * 1024 * 1024
 POLL_INTERVAL = 30
 FETCH_TIMEOUT = 60 * 60
 
@@ -43,8 +43,12 @@ def wait(seconds, deadline):
         raise TransferError("TOS fetch timed out")
 
 
-def poll(client, task_id, deadline):
-    wait(FIRST_POLL, deadline)
+def first_poll_delay(size):
+    return ((size + BYTES_PER_MINUTE - 1) // BYTES_PER_MINUTE) * 60
+
+
+def poll(client, task_id, deadline, delay):
+    wait(delay, deadline)
     errors = 0
     while True:
         try:
@@ -73,10 +77,13 @@ def transfer(client, r2, path, key, size, meta, crc64):
         if result["ETag"].strip('"').lower() != meta["md5"]:
             raise TransferError("R2 checksum mismatch")
 
+        delay = first_poll_delay(size)
         deadline = time.monotonic() + FETCH_TIMEOUT
         for attempt in range(3):
             if attempt:
                 wait(30 * attempt, deadline)
+            if time.monotonic() + delay >= deadline:
+                raise TransferError("Insufficient time remaining for another fetch")
             url = r2.generate_presigned_url("get_object", Params=temp, ExpiresIn=FETCH_TIMEOUT + 300)
             print(f"Submitting TOS fetch (attempt {attempt + 1}/3)", flush=True)
             job = client.put_fetch_task(
@@ -85,8 +92,9 @@ def transfer(client, r2, path, key, size, meta, crc64):
             )
             if not job.task_id:
                 raise TransferError("No TOS task ID returned")
+            print(f"First status check in {delay // 60} min", flush=True)
             # A failed status query must not enqueue another transfer.
-            if poll(client, job.task_id, deadline) == "Succeed":
+            if poll(client, job.task_id, deadline, delay) == "Succeed":
                 break
         else:
             raise TransferError("TOS fetch failed after three attempts")

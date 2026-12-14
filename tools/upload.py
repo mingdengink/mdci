@@ -1,6 +1,7 @@
 """Publish signed installers to private, per-run TOS keys."""
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -9,7 +10,9 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import tos
+from tos.utils import Crc64
 
+from relay import TransferError, r2_client, transfer
 from wecom import apk_info
 
 
@@ -25,10 +28,12 @@ def upload():
     size = path.stat().st_size
     if not size:
         raise ValueError("Empty installer")
+    crc = Crc64()
     digest = hashlib.md5(usedforsecurity=False)
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
+            crc.update(block)
     source = os.environ["SOURCE"]
     commit = subprocess.check_output(["git", "-C", "src", "rev-parse", "HEAD"], text=True).strip()
     if source != "main":
@@ -43,28 +48,23 @@ def upload():
         if "v" + version != source:
             raise ValueError("Signed installer does not match tag")
     meta = {"md5": digest.hexdigest(), "release": source.removeprefix("v"), "commit": commit}
-    bucket = "mingdeng"
     key = f"internal/manager/{target}/{build}/{path.name}"
     client = tos.TosClientV2(os.environ["AK"], os.environ["SK"],
                              "tos-cn-shanghai.volces.com", "cn-shanghai",
-                             socket_timeout=35 * 60, max_retry_count=5)
-    # Each workflow attempt has a unique key. Use TOS CRC64 verification
-    # and retry short parts independently across long-haul connections.
-    client.upload_file(
-        bucket, key, str(path), acl=tos.ACLType.ACL_Private,
-        part_size=5 * 1024 * 1024, task_num=4,
-        meta=meta, enable_checkpoint=False,
-    )
-    head = client.head_object(bucket, key)
-    actual = {k.lower(): v for k, v in head.meta.items()}
-    if head.content_length != size or any(actual.get(k) != v for k, v in meta.items()):
-        raise RuntimeError("Upload verification failed")
+                             socket_timeout=20, max_retry_count=2)
+    transfer(client, r2_client(), path, key, size, meta, crc.crc)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
         print(target + "=" + json.dumps(dict(meta, key=key)), file=f)
 
 
 if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
     try:
         upload()
+    except TransferError as error:
+        raise SystemExit(str(error)) from None
     except tos.exceptions.TosServerError as error:
         raise SystemExit(f"TOS rejected upload or verification ({error.status_code})") from None
+    except Exception as error:
+        # SDK exceptions may contain signed URLs or installer metadata.
+        raise SystemExit(f"Installer transfer failed ({type(error).__name__})") from None
