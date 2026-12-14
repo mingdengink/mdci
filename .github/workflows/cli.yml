@@ -20,8 +20,36 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version-file: go.mod
+          go-version: stable
           cache: false
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
       - run: dart --version
       - run: go test -v ./...
+      - run: go install .
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          mdci completion powershell | Out-String | Invoke-Expression
+          $line = 'mdci apk m'
+          if (((TabExpansion2 $line $line.Length).CompletionMatches.CompletionText -join ',') -ne 'msix') { throw 'Unexpected completion' }
+      - if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          source <(mdci completion bash)
+          COMP_WORDS=(mdci apk m)
+          COMP_CWORD=2
+          _mdci_complete
+          [[ "${COMPREPLY[*]}" == msix ]]
+          if ! command -v fish; then sudo apt-get install -y --no-install-recommends fish; fi
+          fish -c 'mdci completion fish | source; complete -C "mdci apk m"' | grep -x msix
+      - if: runner.os == 'macOS'
+        shell: zsh {0}
+        run: |
+          set -e
+          autoload -Uz compinit
+          compinit -D -i
+          source <(mdci completion zsh)
+          words=(mdci apk m)
+          CURRENT=3
+          compadd() { [[ "$1" == -- && " $* " == *" msix "* && "$*" != *manager* ]] }
+          _mdci_complete

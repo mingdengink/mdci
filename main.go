@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,6 +24,7 @@ const usage = `用法: mdci [项目 ...] [-w|--watch]
 省略项目时根据当前仓库 origin 识别。按本地日期和远端标签计算版本，自动创建业务仓库标签。
 Manager 需要干净且同步的本地 main，自动提交版本。APK 和 MSIX 共用 Manager 标签。
 示例: mdci server manager -w
+补全: mdci completion powershell|bash|zsh|fish
 认证: GH_TOKEN、GITHUB_TOKEN、gh auth login 或 Git 的 github.com 凭据。`
 
 var tagID = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -33,12 +35,10 @@ type options struct {
 	TagID   string `json:"tag_id"`
 }
 
+var projects = []string{"manager", "server", "client", "website", "aistudio", "apk", "msix"}
+
 func project(name string) bool {
-	switch name {
-	case "manager", "server", "client", "website", "aistudio", "apk", "msix":
-		return true
-	}
-	return false
+	return slices.Contains(projects, name)
 }
 
 func parse(args []string, remote func() string) ([]options, bool, error) {
@@ -245,6 +245,21 @@ func (a api) batch(ctx context.Context, builds []options, watch bool, interval t
 }
 
 func execute(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "__complete":
+			for _, item := range completions(args[1:]) {
+				fmt.Println(item)
+			}
+			return nil
+		case "completion":
+			if len(args) != 2 || shellScripts[args[1]] == "" {
+				return errors.New("用法: mdci completion powershell|bash|zsh|fish")
+			}
+			fmt.Println(shellScripts[args[1]])
+			return nil
+		}
+	}
 	for _, arg := range args {
 		if arg == "--help" || arg == "-h" {
 			fmt.Println(usage)
