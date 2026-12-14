@@ -1,4 +1,5 @@
 name: Build
+run-name: Build ${{ inputs.project }} @ ${{ inputs.source }}
 on:
   workflow_dispatch:
     inputs:
@@ -12,6 +13,9 @@ on:
         default: main
 permissions:
   contents: read
+concurrency:
+  group: build-${{ inputs.project }}-${{ startsWith(inputs.source, 'v') && 'tag' || github.run_id }}
+  cancel-in-progress: ${{ startsWith(inputs.source, 'v') }}
 env:
   SOURCE: ${{ inputs.source }}
   BUILD_ID: check-${{ github.run_id }}-${{ github.run_attempt }}
