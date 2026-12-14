@@ -69,7 +69,8 @@ class ManagerReleaseTest(unittest.TestCase):
                         with ZipFile(path, "w") as z:
                             z.writestr("AppxManifest.xml", '<Package xmlns="urn:test"><Identity Version="1.4.30.0"/></Package>')
                     digest = hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
-                    apk.return_value = ("1.4.30", digest)
+                    if target == "apk":
+                        apk.return_value = ("1.4.30", digest)
                     os.environ["TARGET"] = target
                     head = client.return_value.head_object.return_value
                     head.content_length = path.stat().st_size
@@ -79,8 +80,11 @@ class ManagerReleaseTest(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         upload.upload()
                 receipts = Path("out").read_text().splitlines()
+                self.assertFalse(Path("summary").exists())
                 self.assertEqual(len(receipts), 2)
                 values = {k.upper(): v for k, v in (line.split("=", 1) for line in receipts)}
-                self.assertEqual(json.loads(publish.payload(self.env | values))["version"], "1.4.30")
+                data = json.loads(publish.payload(self.env | values))
+                self.assertEqual(data["version"], "1.4.30")
+                self.assertEqual(data["apk_md5"], apk.return_value[1])
             finally:
                 os.chdir(original)

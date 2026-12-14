@@ -61,9 +61,6 @@ def upload():
         raise RuntimeError("Upload verification failed")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
         print(target + "=" + json.dumps(dict(meta, key=key)), file=f)
-    if target == "apk":
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-            print("managerAppApkMD5 =", digest.hexdigest(), file=f)
 
 
 if __name__ == "__main__":
