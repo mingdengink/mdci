@@ -141,3 +141,10 @@ class TransferTest(unittest.TestCase):
             self.transfer("Failed")
         self.tos.put_fetch_task.assert_called_once()
         self.r2.delete_object.assert_called_once()
+
+    def test_progressively_shorter_polls_with_floor(self):
+        self.tos.get_fetch_task.side_effect = [
+            SimpleNamespace(state=state) for state in ["Running"] * 5 + ["Succeed"]]
+        delay = relay.first_poll_delay(64 * 1024 * 1024)
+        self.assertEqual(relay.poll(self.tos, "task", 3600, delay), "Succeed")
+        self.assertEqual(self.delays, [420, 210, 105, 53, 30, 30])

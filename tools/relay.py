@@ -12,7 +12,7 @@ from tos.utils import Crc64
 
 BUCKET = "mingdeng"
 BYTES_PER_MINUTE = 10 * 1024 * 1024
-POLL_INTERVAL = 30
+MIN_POLL_INTERVAL = 30
 FETCH_TIMEOUT = 60 * 60
 
 
@@ -64,7 +64,8 @@ def poll(client, task_id, deadline, delay):
             errors = 0
             if state in ("Succeed", "Failed"):
                 return state
-        wait(POLL_INTERVAL, deadline)
+        delay = max(MIN_POLL_INTERVAL, (delay + 1) // 2)
+        wait(delay, deadline)
 
 
 def transfer(client, r2, path, key, size, meta, crc64):
