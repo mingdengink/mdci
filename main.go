@@ -17,33 +17,24 @@ import (
 	"time"
 )
 
-const usage = `用法: mdci [项目[-版本] ...] [-w|--watch]
+const usage = `用法: mdci [项目 ...] [-w|--watch]
 项目: manager, server, client, website, aistudio, apk, msix, all
-省略项目时读取当前 Git 仓库的 mingdengink origin。省略版本按设备本地日期自动打标发版。
-自动模式使用远端 main，Manager 需要本地干净且同步的 main，自动提交版本。
-manager 并行构建 Web、APK、MSIX。all 只支持 main。
-示例:
-  mdci server-v1.2.2 manager-v1.4.30 -w
-  mdci server manager -w
-  mdci manager-main
-  mdci v1.4.30 --watch
-  mdci all
-正式标签经 mdci 部署到已启用的项目，manager 正式版还会更新安装包配置。Ctrl+C 只停止等待。
+省略项目时根据当前仓库 origin 识别。按本地日期和远端标签计算版本，自动创建业务仓库标签。
+Manager 需要干净且同步的本地 main，自动提交版本。APK 和 MSIX 共用 Manager 标签。
+all 分别发布五个仓库。示例: mdci server manager -w
 认证: GH_TOKEN、GITHUB_TOKEN、gh auth login 或 Git 的 github.com 凭据。`
 
-var (
-	version = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
-	origin  = regexp.MustCompile(`(?i)^(?:https://(?:[^/@]+@)?github\.com(?::443)?/|git@github\.com:|ssh://git@github\.com(?::22)?/)mingdengink/(manager|server|client|website|aistudio)(?:\.git)?/?$`)
-)
+var tagID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var origin = regexp.MustCompile(`(?i)^(?:https://(?:[^/@]+@)?github\.com(?::443)?/|git@github\.com:|ssh://git@github\.com(?::22)?/)mingdengink/(manager|server|client|website|aistudio)(?:\.git)?/?$`)
 
 type options struct {
 	Project string `json:"project"`
-	Source  string `json:"source"`
+	TagID   string `json:"tag_id"`
 }
 
 func project(name string) bool {
 	switch name {
-	case "manager", "server", "client", "website", "aistudio", "apk", "msix", "all":
+	case "manager", "server", "client", "website", "aistudio", "apk", "msix":
 		return true
 	}
 	return false
@@ -60,34 +51,20 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 		pos = append(pos, arg)
 	}
 	if len(pos) == 0 {
-		pos = []string{""}
+		m := origin.FindStringSubmatch(remote())
+		if m == nil {
+			return nil, false, errors.New("请指定项目或在业务仓库运行")
+		}
+		pos = []string{strings.ToLower(m[1])}
+	}
+	if len(pos) == 1 && pos[0] == "all" {
+		pos = []string{"server", "client", "website", "aistudio", "manager"}
 	}
 	var builds []options
 	seen := map[string]bool{}
-	for len(pos) > 0 {
-		arg := pos[0]
-		pos = pos[1:]
-		name, source, combined := strings.Cut(arg, "-")
-		if !combined {
-			if name == "all" {
-				source = "main"
-			}
-			if arg == "" || arg == "main" || version.MatchString(arg) {
-				if len(builds) != 0 || len(pos) != 0 {
-					return nil, false, errors.New("请使用 项目-vX.Y.Z 格式，如 mdci server-v1.2.2")
-				}
-				m := origin.FindStringSubmatch(remote())
-				if m == nil {
-					return nil, false, errors.New("无法从 origin 识别 mingdengink 业务仓库，请指定项目，如 mdci server")
-				}
-				name, source = strings.ToLower(m[1]), arg
-			}
-		}
-		if !project(name) || (combined || source != "") && source != "main" && !version.MatchString(source) {
-			return nil, false, fmt.Errorf("无效参数 %q，请运行 mdci --help", arg)
-		}
-		if name == "all" && (source != "main" || len(builds) > 0 || len(pos) > 0) {
-			return nil, false, errors.New("all 只能单独构建 main")
+	for _, name := range pos {
+		if !project(name) {
+			return nil, false, fmt.Errorf("无效项目 %q，仅接受项目名，版本由 mdci 自动计算", name)
 		}
 		targets := []string{name}
 		if name == "manager" {
@@ -99,7 +76,7 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 			}
 			seen[target] = true
 		}
-		builds = append(builds, options{name, source})
+		builds = append(builds, options{Project: name})
 	}
 	return builds, watch, nil
 }
@@ -166,6 +143,9 @@ type runInfo struct {
 
 func (a api) dispatch(ctx context.Context, o options) (runInfo, error) {
 	var run runInfo
+	if !project(o.Project) || !tagID.MatchString(o.TagID) {
+		return run, errors.New("缺少业务仓库标签，已停止发版")
+	}
 	body, err := json.Marshal(map[string]any{"ref": "main", "inputs": o})
 	if err != nil {
 		return run, err
@@ -236,7 +216,7 @@ func (a api) batch(ctx context.Context, builds []options, watch bool, interval t
 		if ctx.Err() != nil {
 			break
 		}
-		label := o.Project + "-" + o.Source
+		label := o.Project
 		r, err := a.dispatch(ctx, o)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[%s] 提交失败: %v\n", label, err)

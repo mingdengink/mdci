@@ -1,5 +1,5 @@
 name: Build
-run-name: Build ${{ inputs.project }} @ ${{ inputs.source }}
+run-name: Build ${{ inputs.project }}
 on:
   workflow_dispatch:
     inputs:
@@ -7,17 +7,16 @@ on:
         type: choice
         required: true
         options: [all, manager, server, client, website, aistudio, apk, msix]
-      source:
-        description: main or a release tag (vX.Y.Z, single project only)
-        required: true
-        default: main
+      tag_id:
+        description: Internal mdci tag object ID. Leave blank for a main build.
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
-  group: build-${{ inputs.project }}-${{ startsWith(inputs.source, 'v') && 'tag' || github.run_id }}
-  cancel-in-progress: ${{ startsWith(inputs.source, 'v') }}
+  group: build-${{ inputs.project }}-${{ inputs.tag_id != '' && 'tag' || github.run_id }}
+  cancel-in-progress: ${{ inputs.tag_id != '' }}
 env:
-  SOURCE: ${{ inputs.source }}
   BUILD_ID: check-${{ github.run_id }}-${{ github.run_attempt }}
 jobs:
   plan:
@@ -25,7 +24,8 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       targets: ${{ steps.plan.outputs.targets }}
-      manager_sha: ${{ steps.plan.outputs.manager_sha }}
+      source: ${{ steps.plan.outputs.source }}
+      revision: ${{ steps.plan.outputs.revision }}
     environment:
       name: build
       deployment: false
@@ -36,19 +36,22 @@ jobs:
       - id: plan
         env:
           SELECTED: ${{ inputs.project }}
-          READ_KEY: ${{ (inputs.project == 'all' || inputs.project == 'manager' || inputs.project == 'apk' || inputs.project == 'msix') && secrets.MANAGER_READ_KEY || '' }}
+          TAG_ID: ${{ inputs.tag_id }}
+          READ_KEY: ${{ (inputs.project == 'all' || inputs.project == 'manager' || inputs.project == 'apk' || inputs.project == 'msix') && secrets.MANAGER_READ_KEY || secrets[format('{0}_READ_KEY', inputs.project)] }}
         run: |
           set -euo pipefail
-          [[ "$SOURCE" == main || "$SOURCE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          PROJECT="$SELECTED"
           case "$SELECTED" in
-            all) [[ "$SOURCE" == main ]]; targets=(server client website aistudio manager apk msix) ;;
+            all) [[ -z "$TAG_ID" ]]; targets=(server client website aistudio manager apk msix); PROJECT=manager ;;
             manager) targets=(manager apk msix) ;;
-            server|client|website|aistudio|apk|msix) targets=("$SELECTED") ;;
+            apk|msix) targets=("$SELECTED"); PROJECT=manager ;;
+            server|client|website|aistudio) targets=("$SELECTED") ;;
             *) exit 1 ;;
           esac
-          if [[ "$SELECTED" =~ ^(all|manager|apk|msix)$ ]]; then
-            PROJECT=manager bash tools/source.sh > /dev/null 2>&1
-            echo "manager_sha=$(git -C src rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ -n "$TAG_ID" || "$PROJECT" == manager ]]; then
+            PROJECT="$PROJECT" bash tools/source.sh resolve >/dev/null 2>&1
+          else
+            echo source=main >> "$GITHUB_OUTPUT"
           fi
           printf 'targets=%s\n' "$(jq -cn --args '$ARGS.positional' "${targets[@]}")" >> "$GITHUB_OUTPUT"
   build:
@@ -71,9 +74,10 @@ jobs:
       run:
         shell: bash
     env:
+      SOURCE: ${{ needs.plan.outputs.source }}
       PROJECT: ${{ (matrix.target == 'apk' || matrix.target == 'msix') && 'manager' || matrix.target }}
       TARGET: ${{ matrix.target }}
-      DEPLOYING: ${{ startsWith(inputs.source, 'v') && vars[format('{0}_DEPLOY_ENABLED', inputs.project)] == 'true' }}
+      DEPLOYING: ${{ inputs.tag_id != '' && vars[format('{0}_DEPLOY_ENABLED', inputs.project)] == 'true' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -81,7 +85,7 @@ jobs:
       - name: Fetch private source
         env:
           READ_KEY: ${{ secrets[format('{0}_READ_KEY', env.PROJECT)] }}
-          MANAGER_SHA: ${{ needs.plan.outputs.manager_sha }}
+          REVISION: ${{ (inputs.project != 'all' || env.PROJECT == 'manager') && needs.plan.outputs.revision || '' }}
         run: bash tools/source.sh > /dev/null 2>&1
       - name: Notify image build start
         if: matrix.target != 'apk' && matrix.target != 'msix'
@@ -179,7 +183,7 @@ jobs:
     if: >-
       !cancelled() && github.repository == 'mingdengink/mdci' &&
       github.ref == 'refs/heads/main' && needs.plan.result == 'success' &&
-      startsWith(inputs.source, 'v') &&
+      inputs.tag_id != '' &&
       contains(fromJSON('["server","manager","website","client","aistudio"]'), inputs.project) &&
       vars[format('{0}_DEPLOY_ENABLED', inputs.project)] == 'true' &&
       (needs.build.outputs.digest != '' || needs.build.result == 'success')
@@ -189,6 +193,7 @@ jobs:
       name: deploy
       deployment: false
     env:
+      SOURCE: ${{ needs.plan.outputs.source }}
       PROJECT: ${{ inputs.project }}
       DIGEST: ${{ needs.build.outputs.digest }}
       DEPLOYING: 'true'
@@ -216,7 +221,9 @@ jobs:
 
   notify-deployment:
     if: always() && needs.deploy.result != 'skipped'
-    needs: deploy
+    needs: [plan, deploy]
+    env:
+      SOURCE: ${{ needs.plan.outputs.source }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     environment:
@@ -236,11 +243,13 @@ jobs:
         run: python3 tools/wecom.py "$RESULT"
 
   publish-manager:
+    env:
+      SOURCE: ${{ needs.plan.outputs.source }}
     needs: [plan, build]
     if: >-
       !cancelled() && github.repository == 'mingdengink/mdci' &&
       github.ref == 'refs/heads/main' && inputs.project == 'manager' &&
-      startsWith(inputs.source, 'v') && needs.plan.result == 'success'
+      inputs.tag_id != '' && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     environment:
@@ -254,7 +263,7 @@ jobs:
         env:
           APK: ${{ needs.build.outputs.apk }}
           MSIX: ${{ needs.build.outputs.msix }}
-          COMMIT: ${{ needs.plan.outputs.manager_sha }}
+          COMMIT: ${{ needs.plan.outputs.revision }}
           MANAGER_RELEASE_URL: ${{ secrets.MANAGER_RELEASE_URL }}
           SIGNING_SECRET: ${{ secrets.MANAGER_RELEASE_SECRET }}
         run: python3 tools/publish.py

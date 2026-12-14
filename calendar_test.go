@@ -48,19 +48,25 @@ func TestPrepareAndDispatch(t *testing.T) {
 				}
 			case "/server/git/ref/heads/main":
 				fmt.Fprint(w, `{"object":{"sha":"abc"}}`)
+			case "/server/git/tags":
+				var v struct{ Tag, Object, Type string }
+				if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&v) != nil || v.Tag != "v2026.1214.10" || v.Object != "abc" || v.Type != "commit" {
+					t.Error("bad tag object")
+				}
+				fmt.Fprintf(w, `{"sha":"%s"}`, testTag)
 			case "/server/git/refs":
 				var b struct{ Ref, SHA string }
-				if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&b) != nil || b.Ref != "refs/tags/v2026.1214.10" || b.SHA != "abc" {
+				if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&b) != nil || b.Ref != "refs/tags/v2026.1214.10" || b.SHA != testTag {
 					t.Error("bad tag")
 				}
 				if conflict {
 					w.WriteHeader(422)
 					return
 				}
-				fmt.Fprint(w, `{"ref":"refs/tags/v2026.1214.10"}`)
+				fmt.Fprintf(w, `{"ref":"refs/tags/v2026.1214.10","object":{"sha":"%s"}}`, testTag)
 			case "/workflows/build.yml/dispatches":
 				var b struct{ Inputs options }
-				if json.NewDecoder(r.Body).Decode(&b) != nil || b.Inputs.Source != "v2026.1214.10" {
+				if json.NewDecoder(r.Body).Decode(&b) != nil || b.Inputs.TagID != testTag {
 					t.Error("bad dispatch")
 				}
 				fmt.Fprint(w, `{"workflow_run_id":1}`)
@@ -70,14 +76,14 @@ func TestPrepareAndDispatch(t *testing.T) {
 			}
 		}))
 		a := api{s.URL, "token", s.Client()}
-		b := []options{{"server", ""}, {"manager", "main"}, {"client", "v1.2.3"}}
+		b := []options{{"server", ""}}
 		ctx := context.Background()
 		err := a.prepare(ctx, b, time.Date(2026, 12, 14, 8, 0, 0, 0, time.UTC))
 		if err == nil {
 			err = a.batch(ctx, b[:1], false, 0)
 		}
 		s.Close()
-		if conflict != (err != nil) || len(events) != map[bool]int{true: 4, false: 5}[conflict] {
+		if conflict != (err != nil) || len(events) != map[bool]int{true: 5, false: 6}[conflict] {
 			t.Fatal(events, err)
 		}
 	}
@@ -123,7 +129,7 @@ func TestManagerVersionLocal(t *testing.T) {
 	if err := publishManager(ctx, local, p); err != nil {
 		t.Fatal(err)
 	}
-	sha := run(remote, "rev-parse", "refs/tags/"+p.tag)
+	sha := run(remote, "rev-parse", "refs/tags/"+p.tag+"^{tag}^{commit}")
 	if _, err := os.Stat(filepath.Join(local, ".git", "formatted")); err != nil {
 		t.Fatal(err)
 	}

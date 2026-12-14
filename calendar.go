@@ -81,51 +81,75 @@ func (a api) planVersion(ctx context.Context, repo string, now time.Time) (plan,
 	return plan{repo, tag, head.Object.SHA}, nil
 }
 
-// Resolve every target before making changes. APK and MSIX share one source tag.
+func (b options) repo() string {
+	if b.Project == "apk" || b.Project == "msix" {
+		return "manager"
+	}
+	return b.Project
+}
+
+// Resolve all projects first. The workflow receives only the annotated tag object ID.
 func (a api) prepare(ctx context.Context, builds []options, now time.Time) error {
 	plans := map[string]plan{}
 	var order []string
-	for i, b := range builds {
-		if b.Source != "" {
+	for _, b := range builds {
+		if !project(b.Project) || b.TagID != "" {
+			return errors.New("只允许自动创建标签")
+		}
+		repo := b.repo()
+		if _, ok := plans[repo]; ok {
 			continue
 		}
-		repo := b.Project
-		if repo == "apk" || repo == "msix" {
-			repo = "manager"
+		p, err := a.planVersion(ctx, repo, now)
+		if err != nil {
+			return fmt.Errorf("%s: %w", repo, err)
 		}
-		if _, ok := plans[repo]; !ok {
-			p, err := a.planVersion(ctx, repo, now)
-			if err != nil {
-				return fmt.Errorf("%s: %w", repo, err)
-			}
-			plans[repo] = p
+		plans[repo] = p
+		if repo != "manager" {
 			order = append(order, repo)
 		}
-		builds[i].Source = plans[repo].tag
 	}
+	ids := map[string]string{}
 	if p, ok := plans["manager"]; ok {
 		root, err := managerRoot(ctx)
 		if err != nil {
 			return err
 		}
-		if err := publishManager(ctx, root, p); err != nil {
+		if err = publishManager(ctx, root, p); err != nil {
 			return fmt.Errorf("manager-%s: %w", p.tag, err)
 		}
+		id, err := git(ctx, root, "rev-parse", "refs/tags/"+p.tag)
+		if err != nil || !tagID.MatchString(id) {
+			return errors.New("无法确认 Manager 标签对象")
+		}
+		ids["manager"] = id
 	}
 	for _, repo := range order {
-		if repo == "manager" {
-			continue
-		}
 		p := plans[repo]
-		body, _ := json.Marshal(map[string]string{"ref": "refs/tags/" + p.tag, "sha": p.sha})
-		var created struct{ Ref string }
+		data, _ := json.Marshal(map[string]string{"tag": p.tag, "message": "mdci " + p.tag, "object": p.sha, "type": "commit"})
+		var obj struct{ SHA string }
+		if err := a.request(ctx, "POST", "/"+repo+"/git/tags", bytes.NewReader(data), &obj); err != nil {
+			return fmt.Errorf("%s 创建标签对象失败: %w", repo, err)
+		}
+		if !tagID.MatchString(obj.SHA) {
+			return errors.New("无效标签对象")
+		}
+		body, _ := json.Marshal(map[string]string{"ref": "refs/tags/" + p.tag, "sha": obj.SHA})
+		var created struct {
+			Ref    string
+			Object struct{ SHA string }
+		}
 		if err := a.request(ctx, "POST", "/"+repo+"/git/refs", bytes.NewReader(body), &created); err != nil {
-			return fmt.Errorf("%s-%s 标签未确认，请检查远端后用显式版本重试: %w", repo, p.tag, err)
+			return fmt.Errorf("%s-%s 创建标签失败，请核对远端: %w", repo, p.tag, err)
 		}
-		if created.Ref != "refs/tags/"+p.tag {
-			return fmt.Errorf("%s 标签返回异常，未触发公开构建", repo)
+		if created.Ref != "refs/tags/"+p.tag || created.Object.SHA != obj.SHA {
+			return fmt.Errorf("%s 标签返回异常", repo)
 		}
+		ids[repo] = obj.SHA
 		fmt.Printf("已创建 %s-%s (%s)\n", repo, p.tag, p.sha)
+	}
+	for i, b := range builds {
+		builds[i].TagID = ids[b.repo()]
 	}
 	return nil
 }
@@ -172,15 +196,15 @@ func publishManager(ctx context.Context, root string, p plan) error {
 		return err
 	}
 	if local == "" {
-		if _, err = git(ctx, root, "tag", p.tag, sha); err != nil {
+		if _, err = git(ctx, root, "tag", "-a", "-m", "mdci "+p.tag, p.tag, sha); err != nil {
 			return err
 		}
-	} else if target, e := git(ctx, root, "rev-parse", ref+"^{commit}"); e != nil || target != sha {
+	} else if target, e := git(ctx, root, "rev-parse", ref+"^{tag}^{commit}"); e != nil || target != sha {
 		return errors.New("同名本地标签指向其他提交，已停止")
 	}
 	out, err := git(ctx, root, "push", "--porcelain", "origin", ref)
 	if err != nil || !strings.Contains(out, "*\t") {
-		return errors.New("标签未确认新建，请检查远端后用显式版本重试")
+		return errors.New("标签未确认新建，请核对远端标签")
 	}
 	fmt.Printf("已创建 manager-%s (%s)\n", p.tag, sha)
 	return nil

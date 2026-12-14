@@ -12,6 +12,8 @@ import (
 	"testing"
 )
 
+const testTag = "0123456789abcdef0123456789abcdef01234567"
+
 func TestParse(t *testing.T) {
 	for _, tc := range []struct {
 		args, remote string
@@ -20,19 +22,16 @@ func TestParse(t *testing.T) {
 	}{
 		{"", "https://github.com/mingdengink/server.git", []options{{"server", ""}}, false},
 		{"-w", "git@github.com:mingdengink/manager.git", []options{{"manager", ""}}, true},
-		{"-w v1.2.2", "git@github.com:mingdengink/client.git", []options{{"client", "v1.2.2"}}, true},
-		{"main --watch", "ssh://git@github.com/mingdengink/manager.git", []options{{"manager", "main"}}, true},
-		{"server-v1.2.2 manager-v1.4.30 -w", "", []options{{"server", "v1.2.2"}, {"manager", "v1.4.30"}}, true},
-		{"manager-main", "", []options{{"manager", "main"}}, false},
-		{"apk-v1.4.30 msix-v1.4.30 website", "", []options{{"apk", "v1.4.30"}, {"msix", "v1.4.30"}, {"website", ""}}, false},
-		{"all", "", []options{{"all", "main"}}, false},
+		{"server manager --watch", "", []options{{"server", ""}, {"manager", ""}}, true},
+		{"apk msix website", "", []options{{"apk", ""}, {"msix", ""}, {"website", ""}}, false},
+		{"all", "", []options{{"server", ""}, {"client", ""}, {"website", ""}, {"aistudio", ""}, {"manager", ""}}, false},
 	} {
 		got, watch, err := parse(strings.Fields(tc.args), func() string { return tc.remote })
 		if err != nil || watch != tc.watch || !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v %v %v", tc.args, got, watch, err)
 		}
 	}
-	for _, args := range []string{"server v1.2.2", "server main", "server/v1.2.2", "server-v1.2", "server-", "--typo", "unknown", "all-v1.2.3", "all server", "manager-v1.0.0 apk", "server server-v1.2.3", "v1.2.3 manager"} {
+	for _, args := range []string{"main", "manager-main", "server-v1.2.2", "v1.2.2", "manager apk", "manager msix", "server server", "server v1.2.2", "server main", "server/v1.2.2", "server-v1.2", "server-", "--typo", "unknown", "all-v1.2.3", "all server", "manager-v1.0.0 apk", "server server-v1.2.3", "v1.2.3 manager"} {
 		if _, _, err := parse(strings.Fields(args), func() string { return "git@github.com:mingdengink/server.git" }); err == nil {
 			t.Errorf("accepted %s", args)
 		}
@@ -74,8 +73,8 @@ func TestBatch(t *testing.T) {
 	}))
 	defer s.Close()
 	a := api{s.URL, "test", s.Client()}
-	err := a.batch(context.Background(), []options{{"server", "v1.2.2"}, {"website", "main"}, {"manager", "v1.4.30"}}, true, 0)
-	if watched.Load() != 2 || err == nil || !strings.Contains(err.Error(), "manager-v1.4.30") || !strings.Contains(err.Error(), "website-main") {
+	err := a.batch(context.Background(), []options{{"server", testTag}, {"website", testTag}, {"manager", testTag}}, true, 0)
+	if watched.Load() != 2 || err == nil || !strings.Contains(err.Error(), "manager") || !strings.Contains(err.Error(), "website") {
 		t.Fatal(err, watched.Load())
 	}
 }
@@ -94,7 +93,7 @@ func TestDispatchAndWatch(t *testing.T) {
 						Ref    string
 						Inputs map[string]string
 					}
-					if json.NewDecoder(r.Body).Decode(&body) != nil || body.Ref != "main" || len(body.Inputs) != 2 || body.Inputs["project"] != "server" || body.Inputs["source"] != "v1.2.2" {
+					if json.NewDecoder(r.Body).Decode(&body) != nil || body.Ref != "main" || len(body.Inputs) != 2 || body.Inputs["project"] != "server" || body.Inputs["tag_id"] != testTag {
 						t.Errorf("bad inputs: %+v", body)
 					}
 					fmt.Fprint(w, `{"workflow_run_id":49230164636,"html_url":"https://example.org/run"}`)
@@ -114,7 +113,7 @@ func TestDispatchAndWatch(t *testing.T) {
 			}))
 			defer s.Close()
 			a := api{s.URL, "test", s.Client()}
-			run, err := a.dispatch(context.Background(), options{"server", "v1.2.2"})
+			run, err := a.dispatch(context.Background(), options{"server", testTag})
 			if err != nil || run.ID != 49230164636 {
 				t.Fatal(run, err)
 			}
@@ -135,7 +134,7 @@ func TestNoFalseSuccess(t *testing.T) {
 			}
 		}))
 		a := api{s.URL, "test", s.Client()}
-		_, err := a.dispatch(context.Background(), options{"manager", "main"})
+		_, err := a.dispatch(context.Background(), options{"manager", testTag})
 		s.Close()
 		if err == nil {
 			t.Errorf("unexpected success %d", code)
