@@ -54,6 +54,7 @@ jobs:
   build:
     needs: plan
     outputs:
+      digest: ${{ steps.image.outputs.digest }}
       apk: ${{ steps.upload.outputs.apk }}
       msix: ${{ steps.upload.outputs.msix }}
     environment:
@@ -72,6 +73,7 @@ jobs:
     env:
       PROJECT: ${{ (matrix.target == 'apk' || matrix.target == 'msix') && 'manager' || matrix.target }}
       TARGET: ${{ matrix.target }}
+      DEPLOYING: ${{ startsWith(inputs.source, 'v') && vars[format('{0}_DEPLOY_ENABLED', inputs.project)] == 'true' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -126,20 +128,12 @@ jobs:
         if: matrix.target != 'apk' && matrix.target != 'msix'
         run: bash tools/quiet.sh tools/container.sh
       - name: Push private image
+        id: image
         if: matrix.target != 'apk' && matrix.target != 'msix'
         env:
           USERNAME: ${{ secrets.SWR_USER }}
           PASSWORD: ${{ secrets.SWR_PASSWORD }}
-        run: |
-          set -euo pipefail
-          registry=swr.cn-east-3.myhuaweicloud.com
-          image="$registry/mingdeng/$PROJECT:$BUILD_ID"
-          trap 'docker logout "$registry" >/dev/null' EXIT
-          printf '%s' "$PASSWORD" | docker login "$registry" -u "$USERNAME" --password-stdin
-          unset USERNAME PASSWORD
-          docker tag "mingdeng/$PROJECT:$SOURCE" "$image"
-          docker push "$image" >/dev/null
-          docker buildx imagetools inspect "$image" >/dev/null
+        run: bash tools/quiet.sh tools/push.sh
       - name: Sign Android
         if: matrix.target == 'apk'
         env:
@@ -170,11 +164,72 @@ jobs:
           SK: ${{ secrets.TOS_SECRET_ACCESS_KEY }}
         run: python tools/upload.py
       - name: Notify image build result
-        if: always() && matrix.target != 'apk' && matrix.target != 'msix'
+        if: always() && matrix.target != 'apk' && matrix.target != 'msix' && (env.DEPLOYING != 'true' || !success())
         continue-on-error: true
         env:
           WEBHOOK: ${{ secrets.WECOM_WEBHOOK_KEY }}
           RESULT: ${{ job.status }}
+        run: python3 tools/wecom.py "$RESULT"
+
+  deploy:
+    needs: [plan, build]
+    if: >-
+      !cancelled() && github.repository == 'mingdengink/mdci' &&
+      github.ref == 'refs/heads/main' && needs.plan.result == 'success' &&
+      startsWith(inputs.source, 'v') &&
+      contains(fromJSON('["server","manager","website","client","aistudio"]'), inputs.project) &&
+      vars[format('{0}_DEPLOY_ENABLED', inputs.project)] == 'true' &&
+      (needs.build.outputs.digest != '' || needs.build.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: deploy
+      deployment: false
+    env:
+      PROJECT: ${{ inputs.project }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+      DEPLOYING: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Deploy pinned image and check readiness
+        env:
+          DEPLOY_KEY: ${{ secrets[format('{0}_DEPLOY_KEY', inputs.project)] }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: bash tools/deploy.sh
+      - name: Install registry client
+        run: python3 -m pip install --quiet huaweicloudsdkswr==3.1.226
+      - name: Retain current and rollback images
+        env:
+          SWR_AK: ${{ secrets.SWR_PUSH_AK }}
+          SWR_SK: ${{ secrets.SWR_PUSH_SK }}
+        run: |
+          python3 tools/retain.py >/dev/null 2>&1 || {
+            echo "::error::Service ready, but registry cleanup failed"
+            exit 1
+          }
+
+  notify-deployment:
+    if: always() && needs.deploy.result != 'skipped'
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment:
+      name: build
+      deployment: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Notify deployment result
+        continue-on-error: true
+        env:
+          PROJECT: ${{ inputs.project }}
+          DEPLOYING: 'true'
+          WEBHOOK: ${{ secrets.WECOM_WEBHOOK_KEY }}
+          RESULT: ${{ needs.deploy.result }}
         run: python3 tools/wecom.py "$RESULT"
 
   publish-manager:

@@ -34,9 +34,13 @@ def message(phase):
                  f"> managerAppApkMD5 = {digest}", "> arm64 · TOS 上传结果请查看流水线"]
     else:
         service = "tutor_" + ("webapp" if project == "client" else project)
-        title = {"start": "🚀 镜像构建提醒", "success": "✅ 镜像构建完成",
-                 "failure": "❌ 镜像构建失败", "cancelled": "⏹ 镜像构建取消"}[phase]
-        lines = [f"**{title}**", f"> 服务：**{service}:{source}**", f"> SWR：{env['BUILD_ID']} · 仅构建，不部署"]
+        deploy = env.get("DEPLOYING") == "true"
+        action = "发版" if deploy else "镜像构建"
+        title = {"start": f"🚀 {action}提醒", "success": f"✅ {action}完成",
+                 "failure": f"❌ {action}失败", "cancelled": f"⏹ {action}取消"}[phase]
+        tag = env["BUILD_ID"] if source == "main" else source
+        mode = "部署并检查服务" if deploy else "仅构建，不部署"
+        lines = [f"**{title}**", f"> 服务：**{service}:{source}**", f"> SWR：{tag} · {mode}"]
         if Path("src/.git/HEAD").exists():
             note = subprocess.run(["git", "-C", "src", "log", "-1", "--format=%s"],
                                   capture_output=True).stdout.decode(errors="replace").strip()

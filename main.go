@@ -28,7 +28,7 @@ manager 并行构建 Web、APK、MSIX。all 只支持 main。
   mdci manager-main
   mdci v1.4.30 --watch
   mdci all
-新标签会触发业务仓库 CI，manager 正式版还会更新安装包配置。Ctrl+C 只停止等待。
+正式标签经 mdci 部署到已启用的项目，manager 正式版还会更新安装包配置。Ctrl+C 只停止等待。
 认证: GH_TOKEN、GITHUB_TOKEN、gh auth login 或 Git 的 github.com 凭据。`
 
 var (
