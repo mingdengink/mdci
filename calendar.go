@@ -241,7 +241,7 @@ func updateManager(ctx context.Context, root string, p plan) (string, error) {
 	if err = os.WriteFile(path, []byte(updated), 0644); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, "make", "format")
+	cmd := exec.CommandContext(ctx, "dart", "format", "lib", "test")
 	cmd.Dir = root
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err = cmd.Run(); err != nil {

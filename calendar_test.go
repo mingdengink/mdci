@@ -90,7 +90,7 @@ func TestPrepareAndDispatch(t *testing.T) {
 }
 
 func TestManagerVersionLocal(t *testing.T) {
-	for _, cmd := range []string{"git", "make"} {
+	for _, cmd := range []string{"git", "dart"} {
 		if _, err := exec.LookPath(cmd); err != nil {
 			t.Skip(err)
 		}
@@ -117,7 +117,14 @@ func TestManagerVersionLocal(t *testing.T) {
 	run(root, "init", "--bare", "-b", "main", remote)
 	run(root, "init", "-b", "main", local)
 	run(local, "remote", "add", "origin", remote)
-	for file, body := range map[string]string{"pubspec.yaml": "name: manager\nversion: 1.4.29\n", "Makefile": "format:\n\t@echo format > .git/formatted\n"} {
+	for file, body := range map[string]string{
+		"pubspec.yaml":        "name: manager\nversion: 1.4.29\n",
+		"lib/main.dart":       "void main( ){}\n",
+		"test/main_test.dart": "void main( ){}\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(local, file)), 0755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(local, file), []byte(body), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -126,13 +133,28 @@ func TestManagerVersionLocal(t *testing.T) {
 	run(local, "commit", "-m", "fixture")
 	run(local, "push", "origin", "main")
 	p := plan{"manager", "v2026.1214.1", run(local, "rev-parse", "HEAD")}
+	// Real Dart must format both directories, then stop before committing extra changes.
+	if _, err := updateManager(ctx, local, p); err == nil {
+		t.Fatal("accepted unrelated formatting changes")
+	}
+	for _, file := range []string{"lib/main.dart", "test/main_test.dart"} {
+		data, err := os.ReadFile(filepath.Join(local, file))
+		if err != nil || string(data) != "void main() {}\n" {
+			t.Fatalf("%s: %q, %v", file, data, err)
+		}
+	}
+	if run(remote, "rev-parse", "main") != p.sha {
+		t.Fatal("pushed before format checks passed")
+	}
+	run(local, "restore", "pubspec.yaml")
+	run(local, "add", "lib", "test")
+	run(local, "commit", "-m", "formatted fixture")
+	run(local, "push", "origin", "main")
+	p.sha = run(local, "rev-parse", "HEAD")
 	if err := publishManager(ctx, local, p); err != nil {
 		t.Fatal(err)
 	}
 	sha := run(remote, "rev-parse", "refs/tags/"+p.tag+"^{tag}^{commit}")
-	if _, err := os.Stat(filepath.Join(local, ".git", "formatted")); err != nil {
-		t.Fatal(err)
-	}
 	if sha == p.sha || run(remote, "rev-parse", "main") != sha || run(remote, "show", "main:pubspec.yaml") != "name: manager\nversion: 2026.1214.1" {
 		t.Fatal("incorrect branch or manifest")
 	}
