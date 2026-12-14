@@ -5,7 +5,7 @@ on:
       project:
         type: choice
         required: true
-        options: [all, manager, server, client, website, aistudio]
+        options: [all, manager, server, client, website, aistudio, apk, msix]
       source:
         description: main or a release tag (vX.Y.Z, single project only)
         required: true
@@ -30,17 +30,17 @@ jobs:
       - id: plan
         env:
           SELECTED: ${{ inputs.project }}
-          READ_KEY: ${{ (inputs.project == 'all' || inputs.project == 'manager') && secrets.MANAGER_READ_KEY || '' }}
+          READ_KEY: ${{ (inputs.project == 'all' || inputs.project == 'manager' || inputs.project == 'apk' || inputs.project == 'msix') && secrets.MANAGER_READ_KEY || '' }}
         run: |
           set -euo pipefail
           [[ "$SOURCE" == main || "$SOURCE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           case "$SELECTED" in
             all) [[ "$SOURCE" == main ]]; targets=(server client website aistudio manager apk msix) ;;
             manager) targets=(manager apk msix) ;;
-            server|client|website|aistudio) targets=("$SELECTED") ;;
+            server|client|website|aistudio|apk|msix) targets=("$SELECTED") ;;
             *) exit 1 ;;
           esac
-          if [[ "$SELECTED" == all || "$SELECTED" == manager ]]; then
+          if [[ "$SELECTED" =~ ^(all|manager|apk|msix)$ ]]; then
             PROJECT=manager bash tools/source.sh > /dev/null 2>&1
             echo "manager_sha=$(git -C src rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
@@ -106,7 +106,7 @@ jobs:
           flutter pub get --enforce-lockfile >/dev/null 2>&1
       - name: Build container
         if: matrix.target != 'apk' && matrix.target != 'msix'
-        run: bash tools/container.sh >/dev/null 2>&1
+        run: bash tools/quiet.sh tools/container.sh
       - name: Push private image
         if: matrix.target != 'apk' && matrix.target != 'msix'
         env:
@@ -127,13 +127,13 @@ jobs:
         env:
           JKS: ${{ secrets.ANDROID_JKS_BASE64 }}
           PROPS: ${{ secrets.ANDROID_PROPERTIES_BASE64 }}
-        run: bash tools/android.sh >/dev/null 2>&1
+        run: bash tools/quiet.sh tools/android.sh
       - name: Sign Windows
         if: matrix.target == 'msix'
         env:
           PFX: ${{ secrets.MSIX_PFX_BASE64 }}
           MSIX_PASSWORD: ${{ secrets.MSIX_PASSWORD }}
-        run: bash tools/windows.sh >/dev/null 2>&1
+        run: bash tools/quiet.sh tools/windows.sh
       - name: Install official TOS SDK
         if: matrix.target == 'apk' || matrix.target == 'msix'
         run: python -m pip install --disable-pip-version-check tos==2.9.3
