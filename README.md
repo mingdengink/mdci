@@ -5,5 +5,5 @@ Command-line tool for Mingdeng releases.
 ## Install
 
 ```sh
-go install github.com/mingdengink/mdci@latest
+go install github.com/mingdengink/mdci@main
 ```
