@@ -1,5 +1,4 @@
 """Publish signed installers to private, per-run TOS keys."""
-import base64
 import hashlib
 import os
 import re
@@ -27,11 +26,14 @@ def upload():
     bucket = "mingdeng"
     key = f"internal/manager/{target}/{build}/{path.name}"
     client = tos.TosClientV2(os.environ["AK"], os.environ["SK"],
-                             "tos-cn-shanghai.volces.com", "cn-shanghai")
-    client.put_object_from_file(
-        bucket, key, str(path), content_length=size,
-        content_md5=base64.b64encode(digest.digest()).decode(),
-        acl=tos.ACLType.ACL_Private, forbid_overwrite=True,
+                             "tos-cn-shanghai.volces.com", "cn-shanghai",
+                             socket_timeout=120, max_retry_count=5)
+    # Each workflow attempt has a unique key. Use TOS CRC64 verification
+    # and retry short parts independently across long-haul connections.
+    client.upload_file(
+        bucket, key, str(path), acl=tos.ACLType.ACL_Private,
+        part_size=2 * 1024 * 1024, task_num=4,
+        meta={"md5": digest.hexdigest()}, enable_checkpoint=False,
     )
     if client.head_object(bucket, key).content_length != size:
         raise RuntimeError("Upload verification failed")
