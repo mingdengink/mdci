@@ -69,6 +69,12 @@ jobs:
           READ_KEY: ${{ secrets[format('{0}_READ_KEY', env.PROJECT)] }}
           MANAGER_SHA: ${{ needs.plan.outputs.manager_sha }}
         run: bash tools/source.sh > /dev/null 2>&1
+      - name: Notify image build start
+        if: matrix.target != 'apk' && matrix.target != 'msix'
+        continue-on-error: true
+        env:
+          WEBHOOK: ${{ secrets.WECOM_WEBHOOK_KEY }}
+        run: python3 tools/wecom.py start
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         if: env.PROJECT == 'server'
         with:
@@ -128,6 +134,12 @@ jobs:
           JKS: ${{ secrets.ANDROID_JKS_BASE64 }}
           PROPS: ${{ secrets.ANDROID_PROPERTIES_BASE64 }}
         run: bash tools/quiet.sh tools/android.sh
+      - name: Notify signed APK version and MD5
+        if: matrix.target == 'apk'
+        continue-on-error: true
+        env:
+          WEBHOOK: ${{ secrets.WECOM_WEBHOOK_KEY }}
+        run: python3 tools/wecom.py apk
       - name: Sign Windows
         if: matrix.target == 'msix'
         env:
@@ -143,3 +155,10 @@ jobs:
           AK: ${{ secrets.TOS_ACCESS_KEY_ID }}
           SK: ${{ secrets.TOS_SECRET_ACCESS_KEY }}
         run: python tools/upload.py
+      - name: Notify image build result
+        if: always() && matrix.target != 'apk' && matrix.target != 'msix'
+        continue-on-error: true
+        env:
+          WEBHOOK: ${{ secrets.WECOM_WEBHOOK_KEY }}
+          RESULT: ${{ job.status }}
+        run: python3 tools/wecom.py "$RESULT"
