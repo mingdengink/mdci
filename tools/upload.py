@@ -27,7 +27,7 @@ def upload():
     key = f"internal/manager/{target}/{build}/{path.name}"
     client = tos.TosClientV2(os.environ["AK"], os.environ["SK"],
                              "tos-cn-shanghai.volces.com", "cn-shanghai",
-                             socket_timeout=120, max_retry_count=5)
+                             socket_timeout=35 * 60, max_retry_count=5)
     # Each workflow attempt has a unique key. Use TOS CRC64 verification
     # and retry short parts independently across long-haul connections.
     client.upload_file(
