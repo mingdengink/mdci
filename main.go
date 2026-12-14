@@ -17,17 +17,17 @@ import (
 	"time"
 )
 
-const usage = `用法: release [项目[-版本] ...] [-w|--watch]
+const usage = `用法: mdci [项目[-版本] ...] [-w|--watch]
 项目: manager, server, client, website, aistudio, apk, msix, all
 省略项目时读取当前 Git 仓库的 mingdengink origin。省略版本按设备本地日期自动打标发版。
 自动模式使用远端 main，Manager 需要本地干净且同步的 main，自动提交版本。
 manager 并行构建 Web、APK、MSIX。all 只支持 main。
 示例:
-  release server-v1.2.2 manager-v1.4.30 -w
-  release server manager -w
-  release manager-main
-  release v1.4.30 --watch
-  release all
+  mdci server-v1.2.2 manager-v1.4.30 -w
+  mdci server manager -w
+  mdci manager-main
+  mdci v1.4.30 --watch
+  mdci all
 新标签会触发业务仓库 CI，manager 正式版还会更新安装包配置。Ctrl+C 只停止等待。
 认证: GH_TOKEN、GITHUB_TOKEN、gh auth login 或 Git 的 github.com 凭据。`
 
@@ -74,17 +74,17 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 			}
 			if arg == "" || arg == "main" || version.MatchString(arg) {
 				if len(builds) != 0 || len(pos) != 0 {
-					return nil, false, errors.New("请使用 项目-vX.Y.Z 格式，如 release server-v1.2.2")
+					return nil, false, errors.New("请使用 项目-vX.Y.Z 格式，如 mdci server-v1.2.2")
 				}
 				m := origin.FindStringSubmatch(remote())
 				if m == nil {
-					return nil, false, errors.New("无法从 origin 识别 mingdengink 业务仓库，请指定项目，如 release server")
+					return nil, false, errors.New("无法从 origin 识别 mingdengink 业务仓库，请指定项目，如 mdci server")
 				}
 				name, source = strings.ToLower(m[1]), arg
 			}
 		}
 		if !project(name) || (combined || source != "") && source != "main" && !version.MatchString(source) {
-			return nil, false, fmt.Errorf("无效参数 %q，请运行 release --help", arg)
+			return nil, false, fmt.Errorf("无效参数 %q，请运行 mdci --help", arg)
 		}
 		if name == "all" && (source != "main" || len(builds) > 0 || len(pos) > 0) {
 			return nil, false, errors.New("all 只能单独构建 main")
@@ -280,12 +280,12 @@ func execute(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	a := api{base: "https://api.github.com/repos/mingdengink/release/actions", token: token(ctx), client: &http.Client{Timeout: 30 * time.Second}}
+	a := api{base: "https://api.github.com/repos/mingdengink/mdci/actions", token: token(ctx), client: &http.Client{Timeout: 30 * time.Second}}
 	if a.token == "" {
-		return errors.New("请设置 GH_TOKEN 或执行 gh auth login，需要 release 仓库 Actions 写权限")
+		return errors.New("请设置 GH_TOKEN 或执行 gh auth login，需要 mdci 仓库 Actions 写权限")
 	}
 	repos := a
-	repos.base = strings.TrimSuffix(a.base, "/release/actions")
+	repos.base = strings.TrimSuffix(a.base, "/mdci/actions")
 	if err := repos.prepare(ctx, builds, time.Now()); err != nil {
 		return err
 	}

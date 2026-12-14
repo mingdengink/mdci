@@ -21,7 +21,7 @@ env:
   BUILD_ID: check-${{ github.run_id }}-${{ github.run_attempt }}
 jobs:
   plan:
-    if: github.repository == 'mingdengink/release' && github.ref == 'refs/heads/main'
+    if: github.repository == 'mingdengink/mdci' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       targets: ${{ steps.plan.outputs.targets }}
@@ -180,7 +180,7 @@ jobs:
   publish-manager:
     needs: [plan, build]
     if: >-
-      !cancelled() && github.repository == 'mingdengink/release' &&
+      !cancelled() && github.repository == 'mingdengink/mdci' &&
       github.ref == 'refs/heads/main' && inputs.project == 'manager' &&
       startsWith(inputs.source, 'v') && needs.plan.result == 'success'
     runs-on: ubuntu-24.04

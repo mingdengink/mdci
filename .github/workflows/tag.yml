@@ -13,7 +13,7 @@ permissions:
   actions: write
 jobs:
   dispatch:
-    if: github.repository == 'mingdengink/release' && !github.event.deleted
+    if: github.repository == 'mingdengink/mdci' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

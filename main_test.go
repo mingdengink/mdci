@@ -37,7 +37,7 @@ func TestParse(t *testing.T) {
 			t.Errorf("accepted %s", args)
 		}
 	}
-	for _, url := range []string{"", "https://github.com/other/server.git", "https://github.com/mingdengink/release.git", "https://github.com.evil/mingdengink/server.git"} {
+	for _, url := range []string{"", "https://github.com/other/server.git", "https://github.com/mingdengink/mdci.git", "https://github.com.evil/mingdengink/server.git"} {
 		if _, _, err := parse(nil, func() string { return url }); err == nil {
 			t.Errorf("accepted %s", url)
 		}
