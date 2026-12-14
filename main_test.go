@@ -24,14 +24,13 @@ func TestParse(t *testing.T) {
 		{"-w", "git@github.com:mingdengink/manager.git", []options{{"manager", ""}}, true},
 		{"server manager --watch", "", []options{{"server", ""}, {"manager", ""}}, true},
 		{"apk msix website", "", []options{{"apk", ""}, {"msix", ""}, {"website", ""}}, false},
-		{"all", "", []options{{"server", ""}, {"client", ""}, {"website", ""}, {"aistudio", ""}, {"manager", ""}}, false},
 	} {
 		got, watch, err := parse(strings.Fields(tc.args), func() string { return tc.remote })
 		if err != nil || watch != tc.watch || !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v %v %v", tc.args, got, watch, err)
 		}
 	}
-	for _, args := range []string{"main", "manager-main", "server-v1.2.2", "v1.2.2", "manager apk", "manager msix", "server server", "server v1.2.2", "server main", "server/v1.2.2", "server-v1.2", "server-", "--typo", "unknown", "all-v1.2.3", "all server", "manager-v1.0.0 apk", "server server-v1.2.3", "v1.2.3 manager"} {
+	for _, args := range []string{"all", "all -w", "main", "manager-main", "server-v1.2.2", "v1.2.2", "manager apk", "manager msix", "server server", "server v1.2.2", "server main", "server/v1.2.2", "server-v1.2", "server-", "--typo", "unknown", "all-v1.2.3", "all server", "manager-v1.0.0 apk", "server server-v1.2.3", "v1.2.3 manager"} {
 		if _, _, err := parse(strings.Fields(args), func() string { return "git@github.com:mingdengink/server.git" }); err == nil {
 			t.Errorf("accepted %s", args)
 		}

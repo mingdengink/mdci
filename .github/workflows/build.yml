@@ -6,7 +6,7 @@ on:
       project:
         type: choice
         required: true
-        options: [all, manager, server, client, website, aistudio, apk, msix]
+        options: [manager, server, client, website, aistudio, apk, msix]
       tag_id:
         description: Internal mdci tag object ID. Leave blank for a main build.
         type: string
@@ -37,12 +37,11 @@ jobs:
         env:
           SELECTED: ${{ inputs.project }}
           TAG_ID: ${{ inputs.tag_id }}
-          READ_KEY: ${{ (inputs.project == 'all' || inputs.project == 'manager' || inputs.project == 'apk' || inputs.project == 'msix') && secrets.MANAGER_READ_KEY || secrets[format('{0}_READ_KEY', inputs.project)] }}
+          READ_KEY: ${{ (inputs.project == 'manager' || inputs.project == 'apk' || inputs.project == 'msix') && secrets.MANAGER_READ_KEY || secrets[format('{0}_READ_KEY', inputs.project)] }}
         run: |
           set -euo pipefail
           PROJECT="$SELECTED"
           case "$SELECTED" in
-            all) [[ -z "$TAG_ID" ]]; targets=(server client website aistudio manager apk msix); PROJECT=manager ;;
             manager) targets=(manager apk msix) ;;
             apk|msix) targets=("$SELECTED"); PROJECT=manager ;;
             server|client|website|aistudio) targets=("$SELECTED") ;;
@@ -85,7 +84,7 @@ jobs:
       - name: Fetch private source
         env:
           READ_KEY: ${{ secrets[format('{0}_READ_KEY', env.PROJECT)] }}
-          REVISION: ${{ (inputs.project != 'all' || env.PROJECT == 'manager') && needs.plan.outputs.revision || '' }}
+          REVISION: ${{ needs.plan.outputs.revision }}
         run: bash tools/source.sh > /dev/null 2>&1
       - name: Notify image build start
         if: matrix.target != 'apk' && matrix.target != 'msix'

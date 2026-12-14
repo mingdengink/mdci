@@ -18,10 +18,10 @@ import (
 )
 
 const usage = `用法: mdci [项目 ...] [-w|--watch]
-项目: manager, server, client, website, aistudio, apk, msix, all
+项目: manager, server, client, website, aistudio, apk, msix
 省略项目时根据当前仓库 origin 识别。按本地日期和远端标签计算版本，自动创建业务仓库标签。
 Manager 需要干净且同步的本地 main，自动提交版本。APK 和 MSIX 共用 Manager 标签。
-all 分别发布五个仓库。示例: mdci server manager -w
+示例: mdci server manager -w
 认证: GH_TOKEN、GITHUB_TOKEN、gh auth login 或 Git 的 github.com 凭据。`
 
 var tagID = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -56,9 +56,6 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 			return nil, false, errors.New("请指定项目或在业务仓库运行")
 		}
 		pos = []string{strings.ToLower(m[1])}
-	}
-	if len(pos) == 1 && pos[0] == "all" {
-		pos = []string{"server", "client", "website", "aistudio", "manager"}
 	}
 	var builds []options
 	seen := map[string]bool{}
