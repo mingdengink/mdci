@@ -1,0 +1,101 @@
+"""Stage installers privately and verify the TOS copy before publication."""
+import base64
+import os
+import re
+import time
+import uuid
+
+import boto3
+from botocore.config import Config
+import tos
+from tos.utils import Crc64
+
+BUCKET = "mingdeng"
+FIRST_POLL = 240
+POLL_INTERVAL = 30
+FETCH_TIMEOUT = 60 * 60
+
+
+class TransferError(RuntimeError):
+    """Safe to display in public workflow logs."""
+
+
+def r2_client():
+    account = os.environ["R2_ACCOUNT_ID"]
+    if not re.fullmatch("[0-9a-f]{32}", account):
+        raise TransferError("Invalid R2 account")
+    return boto3.client(
+        "s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com",
+        region_name="auto", aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
+                      request_checksum_calculation="when_required",
+                      connect_timeout=10, read_timeout=90,
+                      retries={"mode": "standard", "total_max_attempts": 3}),
+    )
+
+
+def wait(seconds, deadline):
+    if time.monotonic() + seconds >= deadline:
+        raise TransferError("TOS fetch timed out")
+    time.sleep(seconds)
+    if time.monotonic() >= deadline:
+        raise TransferError("TOS fetch timed out")
+
+
+def poll(client, task_id, deadline):
+    wait(FIRST_POLL, deadline)
+    errors = 0
+    while True:
+        try:
+            state = client.get_fetch_task(BUCKET, task_id).state
+        except tos.exceptions.TosError as exc:
+            status = getattr(exc, "status_code", 0)
+            if status and status < 500 and status not in (408, 429):
+                raise
+            errors += 1
+            if errors >= 5:
+                raise TransferError("TOS status unavailable after retries") from None
+        else:
+            errors = 0
+            if state in ("Succeed", "Failed"):
+                return state
+        wait(POLL_INTERVAL, deadline)
+
+
+def transfer(client, r2, path, key, size, meta, crc64):
+    # Separate attempts never share temporary objects, even after cancellation.
+    temp = dict(Bucket=BUCKET, Key=f"mdci-tmp/{uuid.uuid4().hex}/{path.name}")
+    checksum = base64.b64encode(bytes.fromhex(meta["md5"])).decode()
+    try:
+        with path.open("rb") as stream:
+            result = r2.put_object(**temp, Body=stream, ContentMD5=checksum)
+        if result["ETag"].strip('"').lower() != meta["md5"]:
+            raise TransferError("R2 checksum mismatch")
+
+        deadline = time.monotonic() + FETCH_TIMEOUT
+        for attempt in range(3):
+            if attempt:
+                wait(30 * attempt, deadline)
+            url = r2.generate_presigned_url("get_object", Params=temp, ExpiresIn=FETCH_TIMEOUT + 300)
+            print(f"Submitting TOS fetch (attempt {attempt + 1}/3)", flush=True)
+            job = client.put_fetch_task(
+                BUCKET, key, url, acl=tos.ACLType.ACL_Private, meta=meta,
+                content_md5=checksum, ignore_same_key=True,
+            )
+            if not job.task_id:
+                raise TransferError("No TOS task ID returned")
+            # A failed status query must not enqueue another transfer.
+            if poll(client, job.task_id, deadline) == "Succeed":
+                break
+        else:
+            raise TransferError("TOS fetch failed after three attempts")
+
+        head = client.head_object(BUCKET, key)
+        actual = {k.lower(): v for k, v in head.meta.items()}
+        if (head.content_length != size or head.hash_crc64_ecma != crc64
+                or any(actual.get(k) != v for k, v in meta.items())):
+            raise TransferError("TOS checksum, size or metadata mismatch")
+    finally:
+        # The SDK retries transient errors. Never publish a receipt before cleanup.
+        r2.delete_object(**temp)
