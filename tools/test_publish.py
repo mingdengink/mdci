@@ -27,6 +27,7 @@ class ManagerReleaseTest(unittest.TestCase):
                 publish.payload(self.env | change)
 
     @patch("publish.time.sleep")
+    @patch.dict(os.environ, MANAGER_RELEASE_URL="https://example.invalid/test/publish")
     @patch("publish.http.client.HTTPSConnection")
     def test_signed_retry(self, connect, sleep):
         body = publish.payload(self.env)
@@ -36,10 +37,21 @@ class ManagerReleaseTest(unittest.TestCase):
         publish.publish(body, secret)
         self.assertEqual(client.request.call_count, 3)
         method, path, raw, headers = client.request.call_args.args
-        self.assertEqual((method, path, raw), ("POST", "/removed", body))
+        connect.assert_called_with("example.invalid", timeout=35)
+        self.assertEqual((method, path, raw), ("POST", "/test/publish", body))
         expected = hmac.digest(secret.encode(), headers["X-Release-Timestamp"].encode() + b"." + raw, "sha256")
         self.assertEqual(expected.hex(), headers["X-Release-Signature"])
 
+    @patch("publish.http.client.HTTPSConnection")
+    def test_invalid_url_never_connects_or_leaks(self, connect):
+        for url in ("", "http://example.invalid/send", "https://user@example.invalid/test",
+                    "https://example.invalid/test?key=private", "https://example.invalid:bad/test"):
+            with patch.dict(os.environ, MANAGER_RELEASE_URL=url), self.assertRaises(SystemExit) as error:
+                publish.publish(b"{}", "s" * 48)
+            self.assertEqual(str(error.exception), "Missing or invalid release endpoint")
+        connect.assert_not_called()
+
+    @patch.dict(os.environ, MANAGER_RELEASE_URL="https://example.invalid/test/publish")
     @patch("publish.http.client.HTTPSConnection")
     def test_conflict_and_false_success(self, connect):
         for code in (409, 200, 302, 401):

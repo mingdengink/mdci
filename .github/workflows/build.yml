@@ -197,6 +197,7 @@ jobs:
           APK: ${{ needs.build.outputs.apk }}
           MSIX: ${{ needs.build.outputs.msix }}
           COMMIT: ${{ needs.plan.outputs.manager_sha }}
+          MANAGER_RELEASE_URL: ${{ secrets.MANAGER_RELEASE_URL }}
           SIGNING_SECRET: ${{ secrets.MANAGER_RELEASE_SECRET }}
         run: python3 tools/publish.py
       - name: Notify Manager publication result

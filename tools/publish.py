@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import time
+from urllib.parse import urlsplit
 
 from wecom import send
 
@@ -32,13 +33,22 @@ def payload(env):
 def publish(body, secret):
     if len(secret) != 48:
         raise SystemExit("Release secret not configured")
+    try:
+        endpoint = urlsplit(os.environ.get("MANAGER_RELEASE_URL", ""))
+        if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.port not in (None, 443)
+                or endpoint.username is not None or endpoint.query or endpoint.fragment
+                or not endpoint.path.startswith("/") or endpoint.path.startswith("//")
+                or not re.fullmatch(r"/[A-Za-z0-9_./-]+", endpoint.path)):
+            raise ValueError
+    except ValueError:
+        raise SystemExit("Missing or invalid release endpoint") from None
     for delay in (0, 5, 15, 30):
         time.sleep(delay)
         stamp = str(int(time.time()))
         signature = hmac.new(secret.encode(), stamp.encode() + b"." + body, hashlib.sha256)
-        connection = http.client.HTTPSConnection("example.invalid", timeout=35)
+        connection = http.client.HTTPSConnection(endpoint.hostname, timeout=35)
         try:
-            connection.request("POST", "/removed", body, {
+            connection.request("POST", endpoint.path, body, {
                 "Content-Type": "application/json", "X-Release-Timestamp": stamp,
                 "X-Release-Signature": signature.hexdigest(),
             })
