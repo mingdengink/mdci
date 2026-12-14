@@ -238,10 +238,21 @@ func updateManager(ctx context.Context, root string, p plan) (string, error) {
 	if updated == string(raw) {
 		return head, nil
 	}
+	dart, err := exec.LookPath("dart")
+	if err != nil {
+		return "", fmt.Errorf("无法在 PATH 中找到 Dart，请先安装 Dart 或 Flutter SDK: %w", err)
+	}
+	dart, err = filepath.Abs(dart)
+	if err != nil {
+		return "", err
+	}
+	cmd := dartFormat(ctx, dart)
+	if cmd.Err != nil {
+		return "", cmd.Err
+	}
 	if err = os.WriteFile(path, []byte(updated), 0644); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, "dart", "format", "lib", "test")
 	cmd.Dir = root
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err = cmd.Run(); err != nil {

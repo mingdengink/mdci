@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -95,7 +96,10 @@ func TestManagerVersionLocal(t *testing.T) {
 			t.Skip(err)
 		}
 	}
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), "发布 test")
+	if err := os.Mkdir(root, 0755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_AUTHOR_NAME", "test")
@@ -117,8 +121,9 @@ func TestManagerVersionLocal(t *testing.T) {
 	run(root, "init", "--bare", "-b", "main", remote)
 	run(root, "init", "-b", "main", local)
 	run(local, "remote", "add", "origin", remote)
+	run(local, "config", "core.autocrlf", "false")
 	for file, body := range map[string]string{
-		"pubspec.yaml":        "name: manager\nversion: 1.4.29\n",
+		"pubspec.yaml":        "name: manager\r\nversion: 1.4.29\r\n",
 		"lib/main.dart":       "void main( ){}\n",
 		"test/main_test.dart": "void main( ){}\n",
 	} {
@@ -139,7 +144,7 @@ func TestManagerVersionLocal(t *testing.T) {
 	}
 	for _, file := range []string{"lib/main.dart", "test/main_test.dart"} {
 		data, err := os.ReadFile(filepath.Join(local, file))
-		if err != nil || string(data) != "void main() {}\n" {
+		if err != nil || strings.TrimSpace(string(data)) != "void main() {}" {
 			t.Fatalf("%s: %q, %v", file, data, err)
 		}
 	}
@@ -155,7 +160,7 @@ func TestManagerVersionLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	sha := run(remote, "rev-parse", "refs/tags/"+p.tag+"^{tag}^{commit}")
-	if sha == p.sha || run(remote, "rev-parse", "main") != sha || run(remote, "show", "main:pubspec.yaml") != "name: manager\nversion: 2026.1214.1" {
+	if sha == p.sha || run(remote, "rev-parse", "main") != sha || run(remote, "show", "main:pubspec.yaml") != "name: manager\r\nversion: 2026.1214.1" {
 		t.Fatal("incorrect branch or manifest")
 	}
 	if _, err := updateManager(ctx, local, p); err == nil {
