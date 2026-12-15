@@ -8,12 +8,13 @@ import uuid
 import boto3
 from botocore.config import Config
 import tos
-from tos.utils import Crc64
 
 BUCKET = "mingdeng"
 BYTES_PER_MINUTE = 10 * 1024 * 1024
 MIN_POLL_INTERVAL = 30
-FETCH_TIMEOUT = 60 * 60
+FETCH_TIMEOUT = 30 * 60
+# Allow HEAD verification and cleanup before the Actions step is terminated.
+FINALIZE_RESERVE = 120
 
 
 class TransferError(RuntimeError):
@@ -62,13 +63,35 @@ def poll(client, task_id, deadline, delay):
                 raise TransferError("TOS status unavailable after retries") from None
         else:
             errors = 0
-            if state in ("Succeed", "Failed"):
+            # TOS documents Succeed but also uses Success in example responses.
+            # Callback delivery is independent of the object verification below.
+            if state in ("Succeed", "Success", "FetchSuccessCallBackError"):
+                return "Succeed"
+            if state == "Failed":
                 return state
-        delay = max(MIN_POLL_INTERVAL, (delay + 1) // 2)
-        wait(delay, deadline)
+        # GetFetchTask exposes no byte counts. The first delay includes rounding
+        # and queue time, so it cannot be used to infer transfer speed.
+        wait(MIN_POLL_INTERVAL, deadline)
 
 
-def transfer(client, r2, path, key, size, meta, crc64):
+def submit_once(client, key, url, meta, checksum):
+    # This SDK retries POST on transport errors even if TOS accepted the task.
+    # Each installer owns its client. Restore retries for GET/HEAD afterwards.
+    retries = client.max_retry_count
+    try:
+        client.max_retry_count = 0
+        return client.put_fetch_task(
+            BUCKET, key, url, acl=tos.ACLType.ACL_Private, meta=meta,
+            content_md5=checksum, ignore_same_key=True,
+        )
+    finally:
+        client.max_retry_count = retries
+
+
+def transfer(client, r2, path, key, size, meta, crc64, *, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + FETCH_TIMEOUT
+    deadline -= FINALIZE_RESERVE
     # Separate attempts never share temporary objects, even after cancellation.
     temp = dict(Bucket=BUCKET, Key=f"mdci-tmp/{uuid.uuid4().hex}/{path.name}")
     checksum = base64.b64encode(bytes.fromhex(meta["md5"])).decode()
@@ -79,7 +102,6 @@ def transfer(client, r2, path, key, size, meta, crc64):
             raise TransferError("R2 checksum mismatch")
 
         delay = first_poll_delay(size)
-        deadline = time.monotonic() + FETCH_TIMEOUT
         for attempt in range(3):
             if attempt:
                 wait(30 * attempt, deadline)
@@ -87,10 +109,7 @@ def transfer(client, r2, path, key, size, meta, crc64):
                 raise TransferError("Insufficient time remaining for another fetch")
             url = r2.generate_presigned_url("get_object", Params=temp, ExpiresIn=FETCH_TIMEOUT + 300)
             print(f"Submitting TOS fetch (attempt {attempt + 1}/3)", flush=True)
-            job = client.put_fetch_task(
-                BUCKET, key, url, acl=tos.ACLType.ACL_Private, meta=meta,
-                content_md5=checksum, ignore_same_key=True,
-            )
+            job = submit_once(client, key, url, meta, checksum)
             if not job.task_id:
                 raise TransferError("No TOS task ID returned")
             print(f"First status check in {delay // 60} min", flush=True)

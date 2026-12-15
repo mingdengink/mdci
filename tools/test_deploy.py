@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from retain import obsolete
+from types import SimpleNamespace
+from retain import list_tags, obsolete
 
 CURRENT = "sha256:" + "a" * 64
 PREVIOUS = "sha256:" + "b" * 64
@@ -13,6 +14,15 @@ OLD = "sha256:" + "c" * 64
 
 
 class RetentionTest(unittest.TestCase):
+    def test_registry_pagination(self):
+        rows = [SimpleNamespace(tag=str(i), digest=OLD) for i in range(201)]
+        for header in (None, "0-99/201"):
+            def fetch(offset):
+                return SimpleNamespace(body=rows[offset:offset + 100], content_range=header)
+            self.assertEqual(len(list_tags(fetch)), 201)
+        with self.assertRaises(ValueError):
+            list_tags(lambda _: SimpleNamespace(body=rows[:100], content_range=None))
+
     def test_protected_newer_and_unmanaged_tags(self):
         tags = {"v2026.1214.10": CURRENT, "v2026.1214.9": PREVIOUS,
                 "v2026.1214.8": OLD, "v2026.1214.11": OLD,

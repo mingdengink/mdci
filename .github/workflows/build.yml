@@ -68,7 +68,7 @@ jobs:
         target: ${{ fromJSON(needs.plan.outputs.targets) }}
     runs-on: ${{ matrix.target == 'msix' && 'windows-2025' || 'ubuntu-24.04' }}
     # Keep the existing build budget plus the full TOS upload window.
-    timeout-minutes: ${{ (matrix.target == 'apk' || matrix.target == 'msix') && 125 || 50 }}
+    timeout-minutes: ${{ (matrix.target == 'apk' || matrix.target == 'msix') && 80 || 50 }}
     defaults:
       run:
         shell: bash
@@ -158,11 +158,11 @@ jobs:
         run: bash tools/quiet.sh tools/windows.sh
       - name: Install TOS and R2 SDKs
         if: matrix.target == 'apk' || matrix.target == 'msix'
-        run: python -m pip install --disable-pip-version-check tos==2.9.3 boto3==1.44.23
+        run: python -m pip install --disable-pip-version-check -r tools/requirements.txt
       - name: Upload private installer
         id: upload
         if: matrix.target == 'apk' || matrix.target == 'msix'
-        timeout-minutes: 75
+        timeout-minutes: 30
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

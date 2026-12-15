@@ -22,6 +22,20 @@ def obsolete(tags, keep, source, digest):
             yield tag, sha
 
 
+def list_tags(fetch):
+    tags = {}
+    while True:
+        page = fetch(len(tags))
+        rows = page.body or []
+        size = len(tags)
+        tags.update((t.tag, t.digest) for t in rows)
+        if len(tags) != size + len(rows):
+            raise ValueError("Registry listing changed during pagination")
+        if not rows or (len(tags) >= int(page.content_range.split("/")[-1])
+                        if page.content_range else len(rows) < 100):
+            return tags
+
+
 def cleanup():
     from huaweicloudsdkcore.auth.credentials import BasicCredentials
     from huaweicloudsdkswr.v2 import (SwrClient, ListRepositoryTagsRequest,
@@ -33,14 +47,8 @@ def cleanup():
     keep = (Path(os.environ["RUNNER_TEMP"]) / "retain.txt").read_text().splitlines()
     auth = BasicCredentials(os.environ["SWR_AK"], os.environ["SWR_SK"])
     client = SwrClient.new_builder().with_credentials(auth).with_region(SwrRegion.value_of("ap-southeast-1")).build()
-    tags = {}
-    offset = 0
-    while True:
-        page = client.list_repository_tags(ListRepositoryTagsRequest("mingdeng", repo, limit=100, offset=offset))
-        tags.update((t.tag, t.digest) for t in page.body or [])
-        offset += len(page.body or [])
-        if not page.body or (not page.content_range and len(page.body) < 100) or offset >= int(page.content_range.split("/")[-1]):
-            break
+    tags = list_tags(lambda offset: client.list_repository_tags(
+        ListRepositoryTagsRequest("mingdeng", repo, limit=100, offset=offset)))
     for tag, sha in obsolete(tags, keep, os.environ["SOURCE"], os.environ["DIGEST"]):
         if client.show_repo_tag(ShowRepoTagRequest("mingdeng", repo, tag)).digest != sha:
             raise ValueError("Tag changed during cleanup")

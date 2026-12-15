@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import requests
+
 import relay
 
 
@@ -63,10 +65,21 @@ class TransferTest(unittest.TestCase):
         self.r2.delete_object.assert_called_once()
 
     def test_timeout_no_duplicate(self):
-        with patch.object(relay, "FETCH_TIMEOUT", 110), self.assertRaises(relay.TransferError):
+        with patch.object(relay, "FETCH_TIMEOUT", relay.FINALIZE_RESERVE + 110), self.assertRaises(relay.TransferError):
             self.transfer("Running", "Running")
         self.assertEqual(self.delays, [60, 30])
         self.tos.put_fetch_task.assert_called_once()
+        self.r2.delete_object.assert_called_once()
+
+    def test_staging_consumes_shared_upload_budget(self):
+        self.assertEqual(relay.FETCH_TIMEOUT, 1800)
+        def slow_put(**kwargs):
+            self.now += 1630
+            return {"ETag": self.meta["md5"]}
+        self.r2.put_object.side_effect = slow_put
+        with self.assertRaisesRegex(relay.TransferError, "Insufficient time"):
+            self.transfer("Succeed")
+        self.tos.put_fetch_task.assert_not_called()
         self.r2.delete_object.assert_called_once()
 
     def test_corrupt_r2(self):
@@ -93,6 +106,25 @@ class TransferTest(unittest.TestCase):
         self.tos.put_fetch_task.assert_called_once()
         self.assertEqual(self.delays, [60, 30, 30, 30, 30])
         self.r2.delete_object.assert_called_once()
+
+    def test_sdk_does_not_repeat_post_on_lost_response(self):
+        client = relay.tos.TosClientV2("dummy", "dummy", "tos-cn-shanghai.volces.com",
+                                       "cn-shanghai", max_retry_count=2)
+        self.r2.generate_presigned_url.return_value = "https://example.invalid/sample"
+        with patch.object(client.session, "request", side_effect=requests.ReadTimeout("lost")) as request:
+            with self.assertRaises(relay.tos.exceptions.TosClientError):
+                relay.transfer(client, self.r2, self.path, self.key, 7, self.meta, 123)
+        request.assert_called_once()
+        self.assertEqual(client.max_retry_count, 2)
+        self.r2.delete_object.assert_called_once()
+
+    def test_success_variants_still_require_verified_object(self):
+        self.tos.head_object.return_value.hash_crc64_ecma = 0
+        for state in ("Success", "FetchSuccessCallBackError"):
+            with self.subTest(state=state), self.assertRaisesRegex(relay.TransferError, "checksum"):
+                self.transfer(state)
+        self.assertEqual(self.tos.head_object.call_count, 2)
+        self.assertEqual(self.tos.put_fetch_task.call_count, 2)
 
     def test_submit_error_cleans_source(self):
         self.tos.put_fetch_task.side_effect = relay.tos.exceptions.TosClientError("unavailable")
@@ -137,14 +169,14 @@ class TransferTest(unittest.TestCase):
                 self.assertEqual(relay.first_poll_delay(size), minutes * 60)
 
     def test_no_resubmission_when_first_poll_cannot_fit(self):
-        with patch.object(relay, "FETCH_TIMEOUT", 140), self.assertRaises(relay.TransferError):
+        with patch.object(relay, "FETCH_TIMEOUT", relay.FINALIZE_RESERVE + 140), self.assertRaises(relay.TransferError):
             self.transfer("Failed")
         self.tos.put_fetch_task.assert_called_once()
         self.r2.delete_object.assert_called_once()
 
-    def test_progressively_shorter_polls_with_floor(self):
+    def test_poll_without_byte_progress_uses_minimum_interval(self):
         self.tos.get_fetch_task.side_effect = [
             SimpleNamespace(state=state) for state in ["Running"] * 5 + ["Succeed"]]
         delay = relay.first_poll_delay(64 * 1024 * 1024)
         self.assertEqual(relay.poll(self.tos, "task", 3600, delay), "Succeed")
-        self.assertEqual(self.delays, [420, 210, 105, 53, 30, 30])
+        self.assertEqual(self.delays, [420, 30, 30, 30, 30, 30])
