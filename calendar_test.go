@@ -67,7 +67,7 @@ func TestPrepareAndDispatch(t *testing.T) {
 				fmt.Fprintf(w, `{"ref":"refs/tags/v2026.1214.10","object":{"sha":"%s"}}`, testTag)
 			case "/workflows/build.yml/dispatches":
 				var b struct{ Inputs options }
-				if json.NewDecoder(r.Body).Decode(&b) != nil || b.Inputs.TagID != testTag {
+				if json.NewDecoder(r.Body).Decode(&b) != nil || b.Inputs.TagID != testTag || b.Inputs.Version != "v2026.1214.10" {
 					t.Error("bad dispatch")
 				}
 				fmt.Fprint(w, `{"workflow_run_id":1}`)
@@ -77,7 +77,7 @@ func TestPrepareAndDispatch(t *testing.T) {
 			}
 		}))
 		a := api{s.URL, "token", s.Client()}
-		b := []options{{"server", ""}}
+		b := []options{{Project: "server"}}
 		ctx := context.Background()
 		err := a.prepare(ctx, b, time.Date(2026, 12, 14, 8, 0, 0, 0, time.UTC))
 		if err == nil {

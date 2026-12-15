@@ -88,12 +88,12 @@ func (b options) repo() string {
 	return b.Project
 }
 
-// Resolve all projects first. The workflow receives only the annotated tag object ID.
+// Resolve all projects first. The version labels the run. The tag object ID pins the source.
 func (a api) prepare(ctx context.Context, builds []options, now time.Time) error {
 	plans := map[string]plan{}
 	var order []string
 	for _, b := range builds {
-		if !project(b.Project) || b.TagID != "" {
+		if !project(b.Project) || b.TagID != "" || b.Version != "" {
 			return errors.New("只允许自动创建标签")
 		}
 		repo := b.repo()
@@ -150,6 +150,7 @@ func (a api) prepare(ctx context.Context, builds []options, now time.Time) error
 	}
 	for i, b := range builds {
 		builds[i].TagID = ids[b.repo()]
+		builds[i].Version = plans[b.repo()].tag
 	}
 	return nil
 }

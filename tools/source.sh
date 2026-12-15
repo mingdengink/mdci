@@ -26,6 +26,7 @@ if [[ "${1:-}" == resolve ]]; then
     latest=$(awk '$2 ~ /^refs\/tags\/v20[0-9]{2}\.[1-9][0-9]{2,3}\.[1-9][0-9]?$/ {print $2}' "$dir/tags" | sort -V | tail -1)
     [[ "$ref" == "$latest" ]]
     source=${ref#refs/tags/}
+    [[ -z "${DISPLAY_VERSION:-}" || "$DISPLAY_VERSION" == "$source" ]]
     revision=$(awk -v ref="$ref^{}" '$2 == ref {print $1}' "$dir/tags")
   fi
   [[ $revision =~ ^[0-9a-f]{40}$ ]]

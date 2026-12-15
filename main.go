@@ -33,6 +33,7 @@ var origin = regexp.MustCompile(`(?i)^(?:https://(?:[^/@]+@)?github\.com(?::443)
 type options struct {
 	Project string `json:"project"`
 	TagID   string `json:"tag_id"`
+	Version string `json:"version"`
 }
 
 var projects = []string{"manager", "server", "client", "website", "aistudio", "apk", "msix"}
@@ -141,7 +142,7 @@ type runInfo struct {
 
 func (a api) dispatch(ctx context.Context, o options) (runInfo, error) {
 	var run runInfo
-	if !project(o.Project) || !tagID.MatchString(o.TagID) {
+	if !project(o.Project) || !tagID.MatchString(o.TagID) || !calendar.MatchString(o.Version) {
 		return run, errors.New("缺少业务仓库标签，已停止发版")
 	}
 	body, err := json.Marshal(map[string]any{"ref": "main", "inputs": o})

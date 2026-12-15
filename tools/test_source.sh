@@ -18,7 +18,9 @@ export GIT_ALLOW_PROTOCOL=file
 for invalid in v2026.1215.10 "$(git -C repo rev-parse v2026.1215.9)" "$(git -C repo rev-parse HEAD)"; do
   if TAG_ID="$invalid" bash "$script" resolve; then exit 1; fi
 done
-TAG_ID=$(git -C repo rev-parse v2026.1215.10) bash "$script" resolve
+export TAG_ID=$(git -C repo rev-parse v2026.1215.10)
+if DISPLAY_VERSION=v2026.1215.9 bash "$script" resolve; then exit 1; fi
+DISPLAY_VERSION=v2026.1215.10 bash "$script" resolve
 grep -Fxq source=v2026.1215.10 result
 export SOURCE=v2026.1215.10
 REVISION=$(git -C repo rev-parse HEAD)

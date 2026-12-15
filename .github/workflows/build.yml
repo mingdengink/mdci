@@ -1,5 +1,7 @@
 name: Build
-run-name: Build ${{ inputs.project }}
+run-name: >-
+  ${{ inputs.tag_id && (inputs.version && format('Release {0}-{1}', inputs.project, inputs.version)
+  || format('Release {0}', inputs.project)) || format('Build {0}-main', inputs.project) }}
 on:
   workflow_dispatch:
     inputs:
@@ -7,6 +9,10 @@ on:
         type: choice
         required: true
         options: [manager, server, client, website, aistudio, apk, msix]
+      version:
+        description: Set automatically by mdci. Leave blank for a main build.
+        type: string
+        required: false
       tag_id:
         description: Internal mdci tag object ID. Leave blank for a main build.
         type: string
@@ -37,9 +43,11 @@ jobs:
         env:
           SELECTED: ${{ inputs.project }}
           TAG_ID: ${{ inputs.tag_id }}
+          DISPLAY_VERSION: ${{ inputs.version }}
           READ_KEY: ${{ (inputs.project == 'manager' || inputs.project == 'apk' || inputs.project == 'msix') && secrets.MANAGER_READ_KEY || secrets[format('{0}_READ_KEY', inputs.project)] }}
         run: |
           set -euo pipefail
+          [[ -z "$DISPLAY_VERSION" || -n "$TAG_ID" ]]
           PROJECT="$SELECTED"
           case "$SELECTED" in
             manager) targets=(manager apk msix) ;;

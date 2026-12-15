@@ -20,10 +20,10 @@ func TestParse(t *testing.T) {
 		want         []options
 		watch        bool
 	}{
-		{"", "https://github.com/mingdengink/server.git", []options{{"server", ""}}, false},
-		{"-w", "git@github.com:mingdengink/manager.git", []options{{"manager", ""}}, true},
-		{"server manager --watch", "", []options{{"server", ""}, {"manager", ""}}, true},
-		{"apk msix website", "", []options{{"apk", ""}, {"msix", ""}, {"website", ""}}, false},
+		{"", "https://github.com/mingdengink/server.git", []options{{Project: "server"}}, false},
+		{"-w", "git@github.com:mingdengink/manager.git", []options{{Project: "manager"}}, true},
+		{"server manager --watch", "", []options{{Project: "server"}, {Project: "manager"}}, true},
+		{"apk msix website", "", []options{{Project: "apk"}, {Project: "msix"}, {Project: "website"}}, false},
 	} {
 		got, watch, err := parse(strings.Fields(tc.args), func() string { return tc.remote })
 		if err != nil || watch != tc.watch || !slices.Equal(got, tc.want) {
@@ -51,6 +51,9 @@ func TestBatch(t *testing.T) {
 			if json.NewDecoder(r.Body).Decode(&b) != nil {
 				t.Error("invalid dispatch")
 			}
+			if b.Inputs.Version != map[string]string{"server": "v2026.1215.1", "website": "v2026.1215.2", "manager": "v2026.1215.3"}[b.Inputs.Project] {
+				t.Error("wrong release version", b.Inputs)
+			}
 			switch b.Inputs.Project {
 			case "server":
 				fmt.Fprint(w, `{"workflow_run_id":10}`)
@@ -72,7 +75,7 @@ func TestBatch(t *testing.T) {
 	}))
 	defer s.Close()
 	a := api{s.URL, "test", s.Client()}
-	err := a.batch(context.Background(), []options{{"server", testTag}, {"website", testTag}, {"manager", testTag}}, true, 0)
+	err := a.batch(context.Background(), []options{{Project: "server", TagID: testTag, Version: "v2026.1215.1"}, {Project: "website", TagID: testTag, Version: "v2026.1215.2"}, {Project: "manager", TagID: testTag, Version: "v2026.1215.3"}}, true, 0)
 	if watched.Load() != 2 || err == nil || !strings.Contains(err.Error(), "manager") || !strings.Contains(err.Error(), "website") {
 		t.Fatal(err, watched.Load())
 	}
@@ -92,7 +95,7 @@ func TestDispatchAndWatch(t *testing.T) {
 						Ref    string
 						Inputs map[string]string
 					}
-					if json.NewDecoder(r.Body).Decode(&body) != nil || body.Ref != "main" || len(body.Inputs) != 2 || body.Inputs["project"] != "server" || body.Inputs["tag_id"] != testTag {
+					if json.NewDecoder(r.Body).Decode(&body) != nil || body.Ref != "main" || len(body.Inputs) != 3 || body.Inputs["version"] != "v2026.1215.1" || body.Inputs["project"] != "server" || body.Inputs["tag_id"] != testTag {
 						t.Errorf("bad inputs: %+v", body)
 					}
 					fmt.Fprint(w, `{"workflow_run_id":49230164636,"html_url":"https://example.org/run"}`)
@@ -112,7 +115,7 @@ func TestDispatchAndWatch(t *testing.T) {
 			}))
 			defer s.Close()
 			a := api{s.URL, "test", s.Client()}
-			run, err := a.dispatch(context.Background(), options{"server", testTag})
+			run, err := a.dispatch(context.Background(), options{Project: "server", TagID: testTag, Version: "v2026.1215.1"})
 			if err != nil || run.ID != 49230164636 {
 				t.Fatal(run, err)
 			}
@@ -133,7 +136,7 @@ func TestNoFalseSuccess(t *testing.T) {
 			}
 		}))
 		a := api{s.URL, "test", s.Client()}
-		_, err := a.dispatch(context.Background(), options{"manager", testTag})
+		_, err := a.dispatch(context.Background(), options{Project: "manager", TagID: testTag, Version: "v2026.1215.3"})
 		s.Close()
 		if err == nil {
 			t.Errorf("unexpected success %d", code)
