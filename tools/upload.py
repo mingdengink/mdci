@@ -13,7 +13,7 @@ from zipfile import ZipFile
 import tos
 from tos.utils import Crc64
 
-from relay import FETCH_TIMEOUT, TransferError, r2_client, transfer
+from relay import FETCH_TIMEOUT, TransferError, relay_client, transfer
 from wecom import apk_info
 
 
@@ -54,7 +54,9 @@ def upload():
     client = tos.TosClientV2(os.environ["AK"], os.environ["SK"],
                              "tos-cn-shanghai.volces.com", "cn-shanghai",
                              socket_timeout=20, max_retry_count=2)
-    transfer(client, r2_client(), path, key, size, meta, crc.crc, deadline=deadline)
+    provider = os.environ.get("INSTALLER_RELAY", "").lower()
+    transfer(client, relay_client(provider), path, key, size, meta, crc.crc,
+             provider=provider, deadline=deadline)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
         print(target + "=" + json.dumps(dict(meta, key=key)), file=f)
 

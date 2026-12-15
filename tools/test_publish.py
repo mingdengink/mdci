@@ -61,11 +61,11 @@ class ManagerReleaseTest(unittest.TestCase):
         self.assertEqual(connect.call_count, 4)
 
     @patch("relay.time.sleep")
-    @patch("upload.r2_client")
+    @patch("upload.relay_client")
     @patch("upload.tos.TosClientV2")
     @patch("upload.subprocess.check_output")
     @patch("upload.apk_info")
-    def test_both_uploads(self, apk, commit, client, r2, sleep):
+    def test_both_uploads(self, apk, commit, client, stage, sleep):
         client.return_value.get_fetch_task.return_value.state = "Succeed"
         commit.return_value = self.env["COMMIT"]
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, self.env):
@@ -87,7 +87,8 @@ class ManagerReleaseTest(unittest.TestCase):
                     if target == "apk":
                         apk.return_value = ("1.4.30", digest)
                     os.environ["TARGET"] = target
-                    r2.return_value.put_object.return_value = {"ETag": digest}
+                    os.environ["INSTALLER_RELAY"] = "TIGRIS"
+                    stage.return_value.put_object.return_value = {"ETag": digest}
                     head = client.return_value.head_object.return_value
                     crc = upload.Crc64()
                     crc.update(path.read_bytes())
@@ -95,6 +96,8 @@ class ManagerReleaseTest(unittest.TestCase):
                     head.content_length = path.stat().st_size
                     head.meta = dict(Md5=digest, Release="1.4.30", Commit=self.env["COMMIT"])
                     upload.upload()
+                    stage.assert_called_with("tigris")
+                    sleep.assert_called_with(10)
                     head.meta["Md5"] = "wrong"
                     with self.assertRaises(RuntimeError):
                         upload.upload()

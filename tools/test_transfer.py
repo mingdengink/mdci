@@ -180,3 +180,26 @@ class TransferTest(unittest.TestCase):
         delay = relay.first_poll_delay(64 * 1024 * 1024)
         self.assertEqual(relay.poll(self.tos, "task", 3600, delay), "Succeed")
         self.assertEqual(self.delays, [420, 30, 30, 30, 30, 30])
+
+    def test_tigris_schedule_and_retry(self):
+        mib = 1024**2
+        for size, seconds in [(1, 10), (32 * mib, 32), (32 * mib + 1, 33), (250 * mib, 120)]:
+            self.assertEqual(relay.first_poll_delay(size, "tigris"), seconds)
+        self.tos.get_fetch_task.side_effect = [
+            SimpleNamespace(state=v) for v in ("Failed", "Running", "Succeed")]
+        relay.transfer(self.tos, self.r2, self.path, self.key, 7, self.meta,
+                       123, provider="tigris")
+        self.assertEqual(self.delays, [10, 30, 10, 10])
+        self.assertEqual(self.tos.put_fetch_task.call_count, 2)
+        self.r2.delete_object.assert_called_once()
+
+    def test_relay_selection(self):
+        with patch.dict(relay.os.environ, {}, clear=True):
+            for name in ("unknown", "", "r2", "tigris"):
+                with self.assertRaises(relay.TransferError):
+                    relay.relay_client(name)
+            relay.os.environ.update(RELAY_ACCESS_KEY_ID="demo", RELAY_SECRET_ACCESS_KEY="demo")
+            self.assertEqual(relay.relay_client("tigris").meta.endpoint_url, "https://t3.storage.dev")
+            relay.os.environ["R2_ACCOUNT_ID"] = "a" * 32
+            self.assertEqual(relay.relay_client("r2").meta.endpoint_url,
+                             "https://" + "a" * 32 + ".r2.cloudflarestorage.com")

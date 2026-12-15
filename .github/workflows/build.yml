@@ -163,7 +163,7 @@ jobs:
           PFX: ${{ secrets.MSIX_PFX_BASE64 }}
           MSIX_PASSWORD: ${{ secrets.MSIX_PASSWORD }}
         run: bash tools/quiet.sh tools/windows.sh
-      - name: Install TOS and R2 SDKs
+      - name: Install transfer SDKs
         if: matrix.target == 'apk' || matrix.target == 'msix'
         run: python -m pip install --disable-pip-version-check -r tools/requirements.txt
       - name: Upload private installer
@@ -171,9 +171,10 @@ jobs:
         if: matrix.target == 'apk' || matrix.target == 'msix'
         timeout-minutes: 30
         env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          INSTALLER_RELAY: ${{ secrets.INSTALLER_RELAY }}
+          R2_ACCOUNT_ID: ${{ secrets.INSTALLER_RELAY == 'r2' && secrets.R2_ACCOUNT_ID || '' }}
+          RELAY_ACCESS_KEY_ID: ${{ secrets[format('{0}_ACCESS_KEY_ID', secrets.INSTALLER_RELAY)] }}
+          RELAY_SECRET_ACCESS_KEY: ${{ secrets[format('{0}_SECRET_ACCESS_KEY', secrets.INSTALLER_RELAY)] }}
           AK: ${{ secrets.TOS_ACCESS_KEY_ID }}
           SK: ${{ secrets.TOS_SECRET_ACCESS_KEY }}
         run: python tools/upload.py
