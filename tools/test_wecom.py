@@ -19,6 +19,7 @@ class Notifications(unittest.TestCase):
         for word in ("发版完成", "server", "v2026.1215.2", "tester", "101/attempts/2"):
             self.assertIn(word, text)
         self.assertNotIn("SWR", text)
+        self.assertNotIn("服务部署及健康检查通过", text)
 
     @patch("wecom.github")
     def test_failed_legs(self, api):

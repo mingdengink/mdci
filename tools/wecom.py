@@ -91,8 +91,6 @@ def message(phase):
             details.append("流程已取消或中断")
         else:
             title = "✅ 发版完成"
-        if env["DEPLOY"] == "success":
-            details.append("服务部署及健康检查通过")
         if env["PUBLISH"] == "success":
             details.append("Manager 版本配置已更新")
         if env.get("APK") and source != "main":
