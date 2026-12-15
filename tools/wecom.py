@@ -98,7 +98,7 @@ def message(phase):
         if env.get("APK") and source != "main":
             apk = json.loads(env["APK"])
             details.extend([f"managerAppVersion = {apk['release']}", f"managerAppApkMD5 = {apk['md5']}"])
-    lines = [f"**{title}**", f"> 项目：{env['PROJECT_NAME']} · {source}"]
+    lines = [f"**{title}**", f"> 服务：{env['PROJECT_NAME']}", f"> 版本：{source}"]
     if source == "main" or env.get("DEPLOY_ENABLED") != "true" and env["PROJECT_NAME"] not in ("apk", "msix"):
         lines.append("> 不部署容器")
     if env.get("REVISION"):

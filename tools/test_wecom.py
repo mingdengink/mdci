@@ -13,6 +13,8 @@ from wecom import message
 class Notifications(unittest.TestCase):
     def test_normal(self):
         self.assertIn("发版提醒", message("start"))
+        for phase in ("start", "result"):
+            self.assertEqual(message(phase).splitlines()[1:3], ["> 服务：server", "> 版本：v2026.1215.2"])
         text = message("result")
         for word in ("发版完成", "server", "v2026.1215.2", "tester", "101/attempts/2"):
             self.assertIn(word, text)
@@ -29,6 +31,7 @@ class Notifications(unittest.TestCase):
         text = message("result")
         for word in ("发版失败", "Upload private installer", "TOS fetch timed out", "publish-manager"):
             self.assertIn(word, text)
+        self.assertEqual(text.splitlines()[1:3], ["> 服务：manager", "> 版本：v2026.1215.2"])
         self.assertNotIn("private-token", text)
 
     @patch("wecom.github", side_effect=OSError)
