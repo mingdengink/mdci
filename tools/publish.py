@@ -5,11 +5,8 @@ import http.client
 import json
 import os
 import re
-import sys
 import time
 from urllib.parse import urlsplit
-
-from wecom import send
 
 
 def payload(env):
@@ -64,15 +61,8 @@ def publish(body, secret):
     raise SystemExit("Release not confirmed after retries")
 
 
-def notify(env):
-    state = "✅ 版本配置已更新" if env["RESULT"] == "success" else "❌ 版本更新未确认，请核对流水线和后台配置"
-    digest = json.loads(env["APK"] or "{}").get("md5", "未取得")
-    send(f"**Manager {state}**\n> 版本 {env['SOURCE']}\n> APK MD5 {digest}\n"
-         f"[查看流水线](https://github.com/mingdengink/mdci/actions/runs/{env['GITHUB_RUN_ID']})")
-
-
 if __name__ == "__main__":
-    if sys.argv[1:] == ["notify"]:
-        notify(os.environ)
-    else:
+    try:
         publish(payload(os.environ), os.environ["SIGNING_SECRET"])
+    except (ValueError, SystemExit) as error:
+        raise SystemExit("::error::" + str(error)) from None

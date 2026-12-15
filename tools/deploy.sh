@@ -15,10 +15,16 @@ if ! ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKey
   -o ConnectTimeout=25 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
   -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile="$dir/hosts" -i "$dir/key" \
   "mddeploy@$DEPLOY_HOST" "$SOURCE $DIGEST swr" >"$dir/result" 2>"$dir/error"; then
-  echo "::error::Deployment failed. Check the deployment gate, host key and server logs."
+  if grep -Eqi 'Permission denied|Host key verification failed' "$dir/error"; then
+    echo "::error::SSH authentication failed"
+  elif grep -Eqi 'timed out|refused|unreachable' "$dir/error"; then
+    echo "::error::SSH connection failed"
+  else
+    echo "::error::Remote deployment failed"
+  fi
   exit 1
 fi
-grep -Fxq "$PROJECT $SOURCE ready" "$dir/result" || exit 1
+grep -Fxq "$PROJECT $SOURCE ready" "$dir/result" || { echo "::error::Service not ready"; exit 1; }
 awk '/^retain / {print $2}' "$dir/result" > "$RUNNER_TEMP/retain.txt"
-grep -Fxq "$DIGEST" "$RUNNER_TEMP/retain.txt" || exit 1
+grep -Fxq "$DIGEST" "$RUNNER_TEMP/retain.txt" || { echo "::error::Image digest mismatch"; exit 1; }
 echo "Deployment health check passed."

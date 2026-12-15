@@ -64,9 +64,9 @@ if __name__ == "__main__":
     try:
         upload()
     except TransferError as error:
-        raise SystemExit(str(error)) from None
+        raise SystemExit("::error::" + str(error)) from None
     except tos.exceptions.TosServerError as error:
-        raise SystemExit(f"TOS rejected upload or verification ({error.status_code})") from None
+        raise SystemExit(f"::error::TOS rejected upload or verification ({error.status_code})") from None
     except Exception as error:
         # SDK exceptions may contain signed URLs or installer metadata.
         raise SystemExit(f"Installer transfer failed ({type(error).__name__})") from None

@@ -24,7 +24,7 @@ if [[ "${1:-}" == resolve ]]; then
     [[ $ref =~ ^refs/tags/v20[0-9]{2}\.[1-9][0-9]{2,3}\.[1-9][0-9]?$ ]]
     # An old dispatch must never select an earlier release.
     latest=$(awk '$2 ~ /^refs\/tags\/v20[0-9]{2}\.[1-9][0-9]{2,3}\.[1-9][0-9]?$/ {print $2}' "$dir/tags" | sort -V | tail -1)
-    [[ "$ref" == "$latest" ]]
+    [[ "$ref" == "$latest" ]] || exit 65
     source=${ref#refs/tags/}
     [[ -z "${DISPLAY_VERSION:-}" || "$DISPLAY_VERSION" == "$source" ]]
     revision=$(awk -v ref="$ref^{}" '$2 == ref {print $1}' "$dir/tags")

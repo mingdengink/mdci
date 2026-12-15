@@ -21,7 +21,7 @@ elif grep -Eiq 'not found|manifest unknown|404' "$dir/error"; then
   docker tag "mingdeng/$PROJECT:$SOURCE" "$image"
   for limit in 180 300 600; do
     if timeout --kill-after=15s "$limit" docker push "$image" >"$dir/push" 2>&1; then break; fi
-    [[ $limit -lt 600 ]] || exit 1
+    [[ $limit -lt 600 ]] || { echo "Image push failed after retries"; exit 1; }
     sleep 10
   done
   digest=$(awk '{for(i=1;i<NF;i++) if($i=="digest:") print $(i+1)}' "$dir/push" | tail -1)
@@ -30,5 +30,5 @@ else
 fi
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
 revision=$(docker buildx imagetools inspect "${image%:*}@$digest" --format '{{json .Image}}' | jq -r '.config.Labels["org.opencontainers.image.revision"]')
-[[ $revision == "$(git -C src rev-parse HEAD)" ]] || exit 1
+[[ $revision == "$(git -C src rev-parse HEAD)" ]] || { echo "Image revision mismatch"; exit 1; }
 echo "digest=$digest" >> "$GITHUB_OUTPUT"
