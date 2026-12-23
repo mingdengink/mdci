@@ -92,13 +92,10 @@ def message(phase):
             details.append("流程已取消或中断")
         else:
             title = "✅ 发版完成"
-        if env["PUBLISH"] == "success":
-            details.append("Manager 版本配置已更新")
-        if env.get("APK") and source != "main":
-            apk = json.loads(env["APK"])
-            details.extend([f"managerAppVersion = {apk['release']}", f"managerAppApkMD5 = {apk['md5']}"])
-    lines = [f"**{title}**", f"> 服务：{env['PROJECT_NAME']}", f"> 版本：{source}"]
-    if source == "main" or env.get("DEPLOY_ENABLED") != "true" and env["PROJECT_NAME"] not in ("apk", "msix"):
+    project = env["PROJECT_NAME"]
+    service = {"kserver": "kaoyan_server", "kmanager": "kaoyan_manager"}.get(project, f"tutor_{project}")
+    lines = [f"**{title}**", f"> 服务：{service}", f"> 版本：{source}"]
+    if source == "main" or env.get("DEPLOY_ENABLED") != "true" and project not in ("apk", "msix"):
         lines.append("> 不部署容器")
     if env.get("REVISION"):
         lines.append("> 提交：" + env["REVISION"][:12])

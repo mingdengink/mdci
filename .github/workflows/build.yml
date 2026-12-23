@@ -282,7 +282,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ needs.plan.outputs.source }}
           REVISION: ${{ needs.plan.outputs.revision }}
-          APK: ${{ needs.build.outputs.apk }}
           PLAN: ${{ needs.plan.result }}
           BUILD: ${{ needs.build.result }}
           DEPLOY: ${{ needs.deploy.result }}
