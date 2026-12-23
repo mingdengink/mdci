@@ -8,7 +8,7 @@ on:
       project:
         type: choice
         required: true
-        options: [manager, server, client, website, aistudio, apk, msix]
+        options: [kserver, kmanager, manager, server, client, website, aistudio, apk, msix]
       version:
         description: Set automatically by mdci. Leave blank for a main build.
         type: string
@@ -61,7 +61,7 @@ jobs:
           case "$SELECTED" in
             manager) targets=(manager apk msix) ;;
             apk|msix) targets=("$SELECTED"); PROJECT=manager ;;
-            server|client|website|aistudio) targets=("$SELECTED") ;;
+            kserver|kmanager|server|client|website|aistudio) targets=("$SELECTED") ;;
             *) exit 1 ;;
           esac
           if [[ -n "$TAG_ID" || "$PROJECT" == manager ]]; then
@@ -111,14 +111,29 @@ jobs:
           go-version: '1.26.x'
           check-latest: true
           cache: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: env.PROJECT == 'kserver'
+        with:
+          go-version-file: src/go.mod
+          cache: false
+      - uses: actions/setup-python@v6
+        if: env.PROJECT == 'kserver'
+        with:
+          python-version-file: src/python/.python-version
+      - uses: astral-sh/setup-uv@v6
+        if: env.PROJECT == 'kserver'
+      - uses: go-task/setup-task@v1
+        if: env.PROJECT == 'kserver' || env.PROJECT == 'kmanager'
+        with:
+          version: '3.45.5'
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
-        if: env.PROJECT != 'manager' && env.PROJECT != 'server'
+        if: env.PROJECT != 'manager' && env.PROJECT != 'server' && env.PROJECT != 'kserver'
         with:
           version: '10.29.2'
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        if: env.PROJECT != 'manager' && env.PROJECT != 'server'
+        if: env.PROJECT != 'manager' && env.PROJECT != 'server' && env.PROJECT != 'kserver'
         with:
-          node-version: '22'
+          node-version: ${{ env.PROJECT == 'kmanager' && '24.22.3' || '22' }}
           package-manager-cache: false
       - if: matrix.target == 'msix'
         shell: pwsh
@@ -185,7 +200,7 @@ jobs:
       !cancelled() && github.repository == 'mingdengink/mdci' &&
       github.ref == 'refs/heads/main' && needs.plan.result == 'success' &&
       inputs.tag_id != '' &&
-      contains(fromJSON('["server","manager","website","client","aistudio"]'), inputs.project) &&
+      contains(fromJSON('["kserver","kmanager","server","manager","website","client","aistudio"]'), inputs.project) &&
       vars[format('{0}_DEPLOY_ENABLED', inputs.project)] == 'true' &&
       (needs.build.outputs.digest != '' || needs.build.result == 'success')
     runs-on: ubuntu-24.04

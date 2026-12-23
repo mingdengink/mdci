@@ -7,7 +7,12 @@ if [[ $SOURCE != main ]]; then
   [[ $SOURCE =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 64
   tag=$SOURCE
 fi
-image="$registry/mingdeng/$PROJECT:$tag"
+case "$PROJECT" in
+  kserver|kmanager) repo=kaoyan_${PROJECT#k} ;;
+  server|manager|client|website|aistudio) repo=$PROJECT ;;
+  *) exit 64 ;;
+esac
+image="$registry/mingdeng/$repo:$tag"
 dir=$(mktemp -d)
 export DOCKER_CONFIG="$dir"
 trap 'rm -rf "$dir"' EXIT
@@ -18,7 +23,7 @@ unset USERNAME PASSWORD
 if docker buildx imagetools inspect "$image" >"$dir/meta" 2>"$dir/error"; then
   digest=$(awk '/^Digest:/ {print $2; exit}' "$dir/meta")
 elif grep -Eiq 'not found|manifest unknown|404' "$dir/error"; then
-  docker tag "mingdeng/$PROJECT:$SOURCE" "$image"
+  docker tag "mingdeng/$repo:$SOURCE" "$image"
   for limit in 180 300 600; do
     if timeout --kill-after=15s "$limit" docker push "$image" >"$dir/push" 2>&1; then break; fi
     [[ $limit -lt 600 ]] || { echo "Image push failed after retries"; exit 1; }

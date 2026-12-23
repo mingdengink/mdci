@@ -46,7 +46,7 @@ class DeployTest(unittest.TestCase):
             stub.write_text("""#!/bin/bash
 echo "private-host" >&2
 echo "$*" > called
-echo "$PROJECT $SOURCE ready"
+echo "kaoyan_manager $SOURCE ready"
 echo "retain $DIGEST"
 exit "$STATUS"
 """, newline="\n")
@@ -56,7 +56,7 @@ exit "$STATUS"
                     ("v1.2.3", CURRENT, "1", False), ("v1.2.3", CURRENT, "0", True)]:
                 env = dict(os.environ, RUNNER_TEMP=".", DEPLOY_HOST="private-host",
                            KNOWN_HOSTS="mock-host-key", DEPLOY_KEY="mock-ssh-key",
-                           SOURCE=source, DIGEST=digest, STATUS=status, PROJECT="manager")
+                           SOURCE=source, DIGEST=digest, STATUS=status, PROJECT="kmanager")
                 result = subprocess.run([bash, "-c", 'export PATH="$PWD:$PATH"; bash deploy.sh'],
                                         cwd=root, env=env, capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, success, result.stderr)

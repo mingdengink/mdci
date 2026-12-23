@@ -85,6 +85,9 @@ func (b options) repo() string {
 	if b.Project == "apk" || b.Project == "msix" {
 		return "manager"
 	}
+	if b.Project == "kserver" || b.Project == "kmanager" {
+		return "kaoyan_" + b.Project[1:]
+	}
 	return b.Project
 }
 

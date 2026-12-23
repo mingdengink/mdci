@@ -19,8 +19,8 @@ func completions(prev []string) []string {
 	if len(prev) == 0 {
 		result = append(result, "completion")
 	}
-	if !slices.Contains(prev, "-w") && !slices.Contains(prev, "--watch") {
-		result = append(result, "-w", "--watch")
+	if !slices.Contains(prev, "-v") && !slices.Contains(prev, "-w") && !slices.Contains(prev, "--watch") {
+		result = append(result, "-v", "-w", "--watch")
 	}
 	return append(result, "-h", "--help")
 }

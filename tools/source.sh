@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case "$PROJECT" in
-  server|manager|client|website|aistudio) ;;
+  server|manager|client|website|aistudio) repo=$PROJECT ;;
+  kserver|kmanager) repo=kaoyan_${PROJECT#k} ;;
   *) exit 1 ;;
 esac
 if [[ -z "${READ_KEY:-}" ]]; then echo 'Missing read-only deploy key'; exit 1; fi
@@ -12,7 +13,7 @@ printf '%s\n' "$READ_KEY" | tr -d '\r' > "$dir/key"
 unset READ_KEY
 echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$dir/hosts"
 export GIT_SSH_COMMAND="ssh -F /dev/null -i '$dir/key' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$dir/hosts'"
-remote="git@github.com:mingdengink/$PROJECT.git"
+remote="git@github.com:mingdengink/$repo.git"
 if [[ "${1:-}" == resolve ]]; then
   if [[ -z "${TAG_ID:-}" ]]; then
     source=main

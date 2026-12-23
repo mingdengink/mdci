@@ -42,7 +42,9 @@ def cleanup():
                                      ShowRepoTagRequest, DeleteRepoTagRequest)
     from huaweicloudsdkswr.v2.region.swr_region import SwrRegion
     repo = os.environ["PROJECT"]
-    if repo not in ("manager", "server", "client", "website", "aistudio"):
+    if repo in ("kserver", "kmanager"):
+        repo = "kaoyan_" + repo[1:]
+    elif repo not in ("manager", "server", "client", "website", "aistudio"):
         raise ValueError("Unknown project")
     keep = (Path(os.environ["RUNNER_TEMP"]) / "retain.txt").read_text().splitlines()
     auth = BasicCredentials(os.environ["SWR_AK"], os.environ["SWR_SK"])

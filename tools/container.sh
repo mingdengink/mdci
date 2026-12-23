@@ -2,6 +2,18 @@
 set -euo pipefail
 cd src
 case "$PROJECT" in
+  kserver|kmanager)
+    image="mingdeng/kaoyan_${PROJECT#k}:$SOURCE"
+    task setup
+    if [[ $PROJECT == kserver ]]; then
+      test ! -e configs/config.yaml
+      task vet
+    else
+      task test
+    fi
+    task image IMAGE="$image"
+    docker image inspect "$image" >/dev/null
+    exit 0 ;;
   manager)
     flutter build web --release
     files=(build/web scripts/nginx.conf) ;;

@@ -19,16 +19,16 @@ import (
 	"time"
 )
 
-const usage = `用法: mdci [项目 ...] [-w|--watch]
-项目: manager, server, client, website, aistudio, apk, msix
+const usage = `用法: mdci [项目 ...] [-v|-w|--watch]
+项目: kserver, kmanager, manager, server, client, website, aistudio, apk, msix
 省略项目时根据当前仓库 origin 识别。按本地日期和远端标签计算版本，自动创建业务仓库标签。
 Manager 需要干净且同步的本地 main，自动提交版本。APK 和 MSIX 共用 Manager 标签。
-示例: mdci server manager -w
+示例: mdci kserver kmanager -v（跟踪构建和部署）
 补全: mdci completion powershell|bash|zsh|fish
 认证: GH_TOKEN、GITHUB_TOKEN、gh auth login 或 Git 的 github.com 凭据。`
 
 var tagID = regexp.MustCompile(`^[0-9a-f]{40}$`)
-var origin = regexp.MustCompile(`(?i)^(?:https://(?:[^/@]+@)?github\.com(?::443)?/|git@github\.com:|ssh://git@github\.com(?::22)?/)mingdengink/(manager|server|client|website|aistudio)(?:\.git)?/?$`)
+var origin = regexp.MustCompile(`(?i)^(?:https://(?:[^/@]+@)?github\.com(?::443)?/|git@github\.com:|ssh://git@github\.com(?::22)?/)mingdengink/(kaoyan_server|kaoyan_manager|manager|server|client|website|aistudio)(?:\.git)?/?$`)
 
 type options struct {
 	Project string `json:"project"`
@@ -36,7 +36,7 @@ type options struct {
 	Version string `json:"version"`
 }
 
-var projects = []string{"manager", "server", "client", "website", "aistudio", "apk", "msix"}
+var projects = []string{"kserver", "kmanager", "manager", "server", "client", "website", "aistudio", "apk", "msix"}
 
 func project(name string) bool {
 	return slices.Contains(projects, name)
@@ -46,7 +46,7 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 	var pos []string
 	watch := false
 	for _, arg := range args {
-		if arg == "-w" || arg == "--watch" {
+		if arg == "-v" || arg == "-w" || arg == "--watch" {
 			watch = true
 			continue
 		}
@@ -57,7 +57,7 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 		if m == nil {
 			return nil, false, errors.New("请指定项目或在业务仓库运行")
 		}
-		pos = []string{strings.ToLower(m[1])}
+		pos = []string{strings.Replace(strings.ToLower(m[1]), "kaoyan_", "k", 1)}
 	}
 	var builds []options
 	seen := map[string]bool{}
@@ -176,6 +176,19 @@ func (a api) watch(ctx context.Context, id int64, interval time.Duration, label 
 			if run.Status == "completed" {
 				if run.Conclusion != "success" {
 					return fmt.Errorf("构建结束: %s", run.Conclusion)
+				}
+				if label == "kserver" || label == "kmanager" {
+					var data struct {
+						Jobs []struct{ Name, Conclusion string }
+					}
+					if err := a.request(ctx, "GET", path+"/jobs", nil, &data); err != nil {
+						return err
+					}
+					if !slices.ContainsFunc(data.Jobs, func(j struct{ Name, Conclusion string }) bool { return j.Name == "deploy" && j.Conclusion == "success" }) {
+						return errors.New("未确认部署完成，请核对 deploy 作业")
+					}
+					fmt.Printf("[%s] 构建与部署成功\n", label)
+					return nil
 				}
 				fmt.Printf("[%s] 构建成功\n", label)
 				return nil

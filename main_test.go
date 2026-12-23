@@ -22,6 +22,8 @@ func TestParse(t *testing.T) {
 	}{
 		{"", "https://github.com/mingdengink/server.git", []options{{Project: "server"}}, false},
 		{"-w", "git@github.com:mingdengink/manager.git", []options{{Project: "manager"}}, true},
+		{"kserver kmanager -v", "", []options{{Project: "kserver"}, {Project: "kmanager"}}, true},
+		{"", "git@github.com:mingdengink/kaoyan_manager.git", []options{{Project: "kmanager"}}, false},
 		{"server manager --watch", "", []options{{Project: "server"}, {Project: "manager"}}, true},
 		{"apk msix website", "", []options{{Project: "apk"}, {Project: "msix"}, {Project: "website"}}, false},
 	} {
@@ -140,6 +142,29 @@ func TestNoFalseSuccess(t *testing.T) {
 		s.Close()
 		if err == nil {
 			t.Errorf("unexpected success %d", code)
+		}
+	}
+}
+
+func TestKaoyanDeploy(t *testing.T) {
+	for _, p := range []string{"kserver", "kmanager"} {
+		if (options{Project: p}).repo() != "kaoyan_"+p[1:] {
+			t.Fatal(p)
+		}
+		for _, state := range []string{"success", "skipped"} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/jobs") {
+					fmt.Fprintf(w, `{"jobs":[{"name":"deploy","conclusion":%q}]}`, state)
+					return
+				}
+				fmt.Fprint(w, `{"status":"completed","conclusion":"success"}`)
+			}))
+			a := api{base: srv.URL, client: srv.Client()}
+			err := a.watch(context.Background(), 1, 0, p)
+			srv.Close()
+			if (err == nil) != (state == "success") {
+				t.Fatal(p, state, err)
+			}
 		}
 	}
 }
