@@ -112,4 +112,4 @@ esac""",
                 if mode == "missing":
                     tag = source if source != "main" else "check-1-1"
                     self.assertEqual((root / "tagged").read_text().strip(),
-                                     "swr.ap-southeast-1.myhuaweicloud.com/mingdeng/server:" + tag)
+                                     "swr.ap-southeast-1.myhuaweicloud.com/mingdeng/tutor_server:" + tag)

@@ -35,5 +35,5 @@ esac
 context=$(mktemp -d)
 trap 'rm -rf "$context"' EXIT
 cp -r --parents Dockerfile "${files[@]}" "$context/"
-docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "mingdeng/$PROJECT:$SOURCE" "$context"
-docker image inspect "mingdeng/$PROJECT:$SOURCE" >/dev/null
+docker build --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t "mingdeng/tutor_${PROJECT}:$SOURCE" "$context"
+docker image inspect "mingdeng/tutor_${PROJECT}:$SOURCE" >/dev/null

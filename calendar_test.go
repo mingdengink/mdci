@@ -41,21 +41,21 @@ func TestPrepareAndDispatch(t *testing.T) {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			events = append(events, r.Method+" "+r.URL.Path)
 			switch r.URL.Path {
-			case "/server/tags":
+			case "/tutor_server/tags":
 				if r.URL.Query().Get("page") == "1" {
 					json.NewEncoder(w).Encode(make([]struct{}, 100))
 				} else {
 					fmt.Fprint(w, `[{"name":"v2026.1214.9"}]`)
 				}
-			case "/server/git/ref/heads/main":
+			case "/tutor_server/git/ref/heads/main":
 				fmt.Fprint(w, `{"object":{"sha":"abc"}}`)
-			case "/server/git/tags":
+			case "/tutor_server/git/tags":
 				var v struct{ Tag, Object, Type string }
 				if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&v) != nil || v.Tag != "v2026.1214.10" || v.Object != "abc" || v.Type != "commit" {
 					t.Error("bad tag object")
 				}
 				fmt.Fprintf(w, `{"sha":"%s"}`, testTag)
-			case "/server/git/refs":
+			case "/tutor_server/git/refs":
 				var b struct{ Ref, SHA string }
 				if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&b) != nil || b.Ref != "refs/tags/v2026.1214.10" || b.SHA != testTag {
 					t.Error("bad tag")

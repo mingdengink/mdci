@@ -28,7 +28,7 @@ Manager 需要干净且同步的本地 main，自动提交版本。APK 和 MSIX 
 认证: GH_TOKEN、GITHUB_TOKEN、gh auth login 或 Git 的 github.com 凭据。`
 
 var tagID = regexp.MustCompile(`^[0-9a-f]{40}$`)
-var origin = regexp.MustCompile(`(?i)^(?:https://(?:[^/@]+@)?github\.com(?::443)?/|git@github\.com:|ssh://git@github\.com(?::22)?/)mingdengink/(kaoyan_server|kaoyan_manager|manager|server|client|website|aistudio)(?:\.git)?/?$`)
+var origin = regexp.MustCompile(`(?i)^(?:https://(?:[^/@]+@)?github\.com(?::443)?/|git@github\.com:|ssh://git@github\.com(?::22)?/)mingdengink/(kaoyan_server|kaoyan_manager|tutor_manager|tutor_server|tutor_client|tutor_website|tutor_aistudio)(?:\.git)?/?$`)
 
 type options struct {
 	Project string `json:"project"`
@@ -57,7 +57,10 @@ func parse(args []string, remote func() string) ([]options, bool, error) {
 		if m == nil {
 			return nil, false, errors.New("请指定项目或在业务仓库运行")
 		}
-		pos = []string{strings.Replace(strings.ToLower(m[1]), "kaoyan_", "k", 1)}
+		name := strings.ToLower(m[1])
+		name = strings.Replace(name, "kaoyan_", "k", 1)
+		name = strings.TrimPrefix(name, "tutor_")
+		pos = []string{name}
 	}
 	var builds []options
 	seen := map[string]bool{}

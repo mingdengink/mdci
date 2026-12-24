@@ -83,12 +83,12 @@ func (a api) planVersion(ctx context.Context, repo string, now time.Time) (plan,
 
 func (b options) repo() string {
 	if b.Project == "apk" || b.Project == "msix" {
-		return "manager"
+		return "tutor_manager"
 	}
 	if b.Project == "kserver" || b.Project == "kmanager" {
 		return "kaoyan_" + b.Project[1:]
 	}
-	return b.Project
+	return "tutor_" + b.Project
 }
 
 // Resolve all projects first. The version labels the run. The tag object ID pins the source.
@@ -108,12 +108,12 @@ func (a api) prepare(ctx context.Context, builds []options, now time.Time) error
 			return fmt.Errorf("%s: %w", repo, err)
 		}
 		plans[repo] = p
-		if repo != "manager" {
+		if repo != "tutor_manager" {
 			order = append(order, repo)
 		}
 	}
 	ids := map[string]string{}
-	if p, ok := plans["manager"]; ok {
+	if p, ok := plans["tutor_manager"]; ok {
 		root, err := managerRoot(ctx)
 		if err != nil {
 			return err
@@ -125,7 +125,7 @@ func (a api) prepare(ctx context.Context, builds []options, now time.Time) error
 		if err != nil || !tagID.MatchString(id) {
 			return errors.New("无法确认 Manager 标签对象")
 		}
-		ids["manager"] = id
+		ids["tutor_manager"] = id
 	}
 	for _, repo := range order {
 		p := plans[repo]
@@ -177,10 +177,16 @@ func managerRoot(ctx context.Context) (string, error) {
 	if err != nil {
 		root = cwd
 	}
-	for _, dir := range []string{root, filepath.Join(root, "manager"), filepath.Join(filepath.Dir(root), "manager")} {
+	for _, dir := range []string{
+		root,
+		filepath.Join(root, "manager"),
+		filepath.Join(root, "tutor_manager"),
+		filepath.Join(filepath.Dir(root), "manager"),
+		filepath.Join(filepath.Dir(root), "tutor_manager"),
+	} {
 		url, err := git(ctx, dir, "remote", "get-url", "--push", "origin")
 		match := origin.FindStringSubmatch(url)
-		if err == nil && match != nil && strings.EqualFold(match[1], "manager") {
+		if err == nil && match != nil && strings.EqualFold(match[1], "tutor_manager") {
 			return dir, nil
 		}
 	}

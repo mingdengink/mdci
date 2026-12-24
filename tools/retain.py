@@ -46,6 +46,8 @@ def cleanup():
         repo = "kaoyan_" + repo[1:]
     elif repo not in ("manager", "server", "client", "website", "aistudio"):
         raise ValueError("Unknown project")
+    else:
+        repo = "tutor_" + repo
     keep = (Path(os.environ["RUNNER_TEMP"]) / "retain.txt").read_text().splitlines()
     auth = BasicCredentials(os.environ["SWR_AK"], os.environ["SWR_SK"])
     client = SwrClient.new_builder().with_credentials(auth).with_region(SwrRegion.value_of("ap-southeast-1")).build()

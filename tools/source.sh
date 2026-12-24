@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 case "$PROJECT" in
-  server|manager|client|website|aistudio) repo=$PROJECT ;;
+  server|manager|client|website|aistudio) repo=tutor_$PROJECT ;;
   kserver|kmanager) repo=kaoyan_${PROJECT#k} ;;
   *) exit 1 ;;
 esac

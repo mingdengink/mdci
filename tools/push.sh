@@ -9,7 +9,7 @@ if [[ $SOURCE != main ]]; then
 fi
 case "$PROJECT" in
   kserver|kmanager) repo=kaoyan_${PROJECT#k} ;;
-  server|manager|client|website|aistudio) repo=$PROJECT ;;
+  server|manager|client|website|aistudio) repo=tutor_${PROJECT} ;;
   *) exit 64 ;;
 esac
 image="$registry/mingdeng/$repo:$tag"

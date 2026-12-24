@@ -20,8 +20,8 @@ func TestParse(t *testing.T) {
 		want         []options
 		watch        bool
 	}{
-		{"", "https://github.com/mingdengink/server.git", []options{{Project: "server"}}, false},
-		{"-w", "git@github.com:mingdengink/manager.git", []options{{Project: "manager"}}, true},
+		{"", "https://github.com/mingdengink/tutor_server.git", []options{{Project: "server"}}, false},
+		{"-w", "git@github.com:mingdengink/tutor_manager.git", []options{{Project: "manager"}}, true},
 		{"kserver kmanager -v", "", []options{{Project: "kserver"}, {Project: "kmanager"}}, true},
 		{"", "git@github.com:mingdengink/kaoyan_manager.git", []options{{Project: "kmanager"}}, false},
 		{"server manager --watch", "", []options{{Project: "server"}, {Project: "manager"}}, true},
@@ -33,7 +33,7 @@ func TestParse(t *testing.T) {
 		}
 	}
 	for _, args := range []string{"all", "all -w", "main", "manager-main", "server-v1.2.2", "v1.2.2", "manager apk", "manager msix", "server server", "server v1.2.2", "server main", "server/v1.2.2", "server-v1.2", "server-", "--typo", "unknown", "all-v1.2.3", "all server", "manager-v1.0.0 apk", "server server-v1.2.3", "v1.2.3 manager"} {
-		if _, _, err := parse(strings.Fields(args), func() string { return "git@github.com:mingdengink/server.git" }); err == nil {
+		if _, _, err := parse(strings.Fields(args), func() string { return "git@github.com:mingdengink/tutor_server.git" }); err == nil {
 			t.Errorf("accepted %s", args)
 		}
 	}
