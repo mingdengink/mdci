@@ -156,6 +156,23 @@ jobs:
         run: |
           sed -i 's|https://pub.flutter-io.cn|https://pub.dev|g' pubspec.lock
           flutter pub get --enforce-lockfile >/dev/null 2>&1
+      - name: Test Kaoyan server
+        if: env.PROJECT == 'kserver'
+        working-directory: src
+        env:
+          RUN_MATH_TEST: '1'
+        run: |
+          test ! -e configs/config.yaml
+          test ! -e config.yaml
+          go vet ./...
+          uv run --directory python --frozen pytest
+          go test ./...
+      - name: Test Kaoyan manager
+        if: env.PROJECT == 'kmanager'
+        working-directory: src
+        run: |
+          task setup
+          task test
       - name: Build container
         if: matrix.target != 'apk' && matrix.target != 'msix'
         run: bash tools/quiet.sh tools/container.sh
